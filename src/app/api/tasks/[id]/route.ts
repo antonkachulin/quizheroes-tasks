@@ -4,13 +4,14 @@ import { prisma } from "@/lib/prisma";
 import { taskListInclude } from "@/lib/task-list";
 import { verifySessionToken } from "@/lib/session";
 import { nextSortOrderForStatus } from "@/lib/task-sort-order";
+import { canUserAccessTask } from "@/lib/task-private";
 import { creatorUserId, notifyTaskDoneTelegram } from "@/lib/task-telegram-notify";
 import {
   computeInitialRecurrenceNextDateDays,
 } from "@/lib/recurrence";
 import { mondayDateFromKey, normalizeToUtcMondayKey } from "@/lib/week";
 
-const ALLOWED_STATUSES = ["todo", "in_progress", "done", "backlog"] as const;
+const ALLOWED_STATUSES = ["todo", "in_progress", "done", "backlog", "week"] as const;
 const ALLOWED_EFFORTS = [1, 2, 3, 5, 8, 13] as const;
 
 type UpdateTaskBody = {
@@ -25,6 +26,7 @@ type UpdateTaskBody = {
   weekStart?: string | null;
   recurrenceStop?: boolean;
   recurrenceIntervalDays?: number | null;
+  isPrivate?: boolean;
 };
 
 function isAllowedStatus(status: string): boolean {
@@ -35,9 +37,13 @@ function isAllowedEffort(effort: number): boolean {
   return (ALLOWED_EFFORTS as readonly number[]).includes(effort);
 }
 
-async function getSessionUserId(): Promise<string | null> {
+async function getSession() {
   const token = (await cookies()).get("session")?.value;
-  const session = verifySessionToken(token);
+  return verifySessionToken(token);
+}
+
+async function getSessionUserId(): Promise<string | null> {
+  const session = await getSession();
   return session?.userId ?? null;
 }
 
@@ -49,11 +55,15 @@ export async function PATCH(
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const session = await getSession();
 
   const { id } = await params;
   const existingTask = await prisma.task.findFirst({ where: { id } });
   if (!existingTask) {
     return NextResponse.json({ error: "Task not found" }, { status: 404 });
+  }
+  if (!canUserAccessTask(existingTask, userId)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const body = (await request.json().catch(() => null)) as UpdateTaskBody | null;
@@ -76,6 +86,7 @@ export async function PATCH(
     recurrenceIntervalDays?: number | null;
     overdueReminderSentAt?: Date | null;
     sortOrder?: number;
+    isPrivate?: boolean;
   } = {};
 
   if (typeof body.title === "string") {
@@ -87,14 +98,7 @@ export async function PATCH(
   }
 
   if (typeof body.description === "string") {
-    const description = body.description.trim();
-    if (!description) {
-      return NextResponse.json(
-        { error: "description cannot be empty" },
-        { status: 400 },
-      );
-    }
-    data.description = description;
+    data.description = body.description.trim();
   }
 
   if (typeof body.status === "string") {
@@ -219,6 +223,14 @@ export async function PATCH(
     data.recurrenceIntervalDays = null;
   }
 
+  if (typeof body.isPrivate === "boolean") {
+    const taskCreator = creatorUserId(existingTask);
+    if (userId !== taskCreator && session?.role !== "admin") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    data.isPrivate = body.isPrivate;
+  }
+
   if (Object.keys(data).length === 0) {
     return NextResponse.json({ error: "No fields to update" }, { status: 400 });
   }
@@ -289,6 +301,9 @@ export async function DELETE(
   const existingTask = await prisma.task.findFirst({ where: { id } });
   if (!existingTask) {
     return NextResponse.json({ error: "Task not found" }, { status: 404 });
+  }
+  if (!canUserAccessTask(existingTask, userId)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   await prisma.task.delete({ where: { id } });

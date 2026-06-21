@@ -20,7 +20,7 @@ export async function GET() {
   }
 
   const users = await prisma.user.findMany({
-    select: { id: true, login: true, role: true },
+    select: { id: true, login: true, role: true, color: true },
     orderBy: { login: "asc" },
   });
 

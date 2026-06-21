@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { applyTaskOrderForStatus } from "@/lib/task-sort-order";
+import { canUserAccessTask } from "@/lib/task-private";
 import { verifySessionToken } from "@/lib/session";
 
-const ALLOWED_STATUSES = ["todo", "in_progress", "done", "backlog"] as const;
+const ALLOWED_STATUSES = ["todo", "in_progress", "done", "backlog", "week"] as const;
 
 type ReorderBody = {
   status?: string;
@@ -48,7 +49,12 @@ export async function PATCH(request: Request) {
 
   const tasks = await prisma.task.findMany({
     where: { id: { in: ids }, status },
-    select: { id: true },
+    select: {
+      id: true,
+      isPrivate: true,
+      createdById: true,
+      userId: true,
+    },
   });
 
   if (tasks.length !== ids.length) {
@@ -56,6 +62,10 @@ export async function PATCH(request: Request) {
       { error: "Tasks not found or status mismatch" },
       { status: 400 },
     );
+  }
+
+  if (tasks.some((t) => !canUserAccessTask(t, session.userId))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   await applyTaskOrderForStatus(status, ids);

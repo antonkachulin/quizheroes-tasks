@@ -56,13 +56,13 @@ export async function POST() {
         newWeekStart,
       );
 
-      const sortOrder = await nextSortOrderForStatus("todo");
+      const sortOrder = await nextSortOrderForStatus("week");
 
       await prisma.task.create({
         data: {
           title: parent.title,
           description: parent.description,
-          status: "todo",
+          status: "week",
           sortOrder,
           priority: parent.priority,
           effort: parent.effort,
@@ -72,6 +72,7 @@ export async function POST() {
           userId: parent.userId,
           createdById: parent.createdById,
           assigneeId: parent.assigneeId,
+          isPrivate: parent.isPrivate,
           recurrenceParentId: parent.id,
           recurrenceActive: false,
           recurrenceType: null,

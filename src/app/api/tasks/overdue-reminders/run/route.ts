@@ -41,6 +41,7 @@ export async function POST() {
       userId: true,
       createdById: true,
       assigneeId: true,
+      isPrivate: true,
     },
   })) as {
     id: string;
@@ -49,6 +50,7 @@ export async function POST() {
     userId: string;
     createdById: string | null;
     assigneeId: string | null;
+    isPrivate: boolean;
   }[];
 
   let checkedCount = 0;
@@ -73,6 +75,7 @@ export async function POST() {
         dueDate: t.dueDate,
         assigneeId: t.assigneeId,
         creatorId: creatorUserId(t),
+        isPrivate: t.isPrivate,
       });
 
       if (result.telegramRecipients > 0) {

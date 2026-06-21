@@ -3,6 +3,9 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 
+const loginFieldClass =
+  "h-[52px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/8";
+
 export default function LoginForm() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +32,7 @@ export default function LoginForm() {
       const payload = (await response.json().catch(() => null)) as
         | { error?: string }
         | null;
-      setError(payload?.error ?? "Login failed");
+      setError(payload?.error ?? "Не удалось войти");
       return;
     }
 
@@ -38,45 +41,61 @@ export default function LoginForm() {
   }
 
   return (
-    <>
-      <h1 className="mb-6 text-3xl font-semibold">Login</h1>
-      <form onSubmit={handleSubmit} className="space-y-4 rounded border p-4">
-        <div>
-          <label htmlFor="login" className="mb-1 block text-sm">
-            Login
-          </label>
-          <input
-            id="login"
-            name="login"
-            type="text"
-            required
-            className="w-full rounded border px-3 py-2"
-          />
+    <div className="w-full max-w-[390px]">
+      <div className="rounded-[28px] border border-slate-200/70 bg-white p-8 shadow-sm sm:p-9">
+        <div className="text-center">
+          <p className="text-xl font-semibold text-slate-900">Добро пожаловать</p>
+          <p className="mt-1.5 text-sm text-slate-500">
+            Рабочее пространство команды QuizHeroes
+          </p>
         </div>
-        <div>
-          <label htmlFor="password" className="mb-1 block text-sm">
-            Password
-          </label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            required
-            className="w-full rounded border px-3 py-2"
-          />
-        </div>
-        {error ? <p className="text-sm text-red-600">{error}</p> : null}
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="w-full rounded bg-black px-4 py-2 text-white disabled:opacity-60"
-        >
-          {isSubmitting ? "Signing in..." : "Sign in"}
-        </button>
-      </form>
-      <p className="mt-4 text-sm text-zinc-600">
-        Test user: <code>admin/1234</code>
-      </p>
-    </>
+        <form onSubmit={handleSubmit} className="mt-7 space-y-4">
+          <div>
+            <label
+              htmlFor="login"
+              className="mb-1.5 block text-xs font-medium text-slate-500"
+            >
+              Логин
+            </label>
+            <input
+              id="login"
+              name="login"
+              type="text"
+              required
+              autoComplete="username"
+              className={loginFieldClass}
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="password"
+              className="mb-1.5 block text-xs font-medium text-slate-500"
+            >
+              Пароль
+            </label>
+            <input
+              id="password"
+              name="password"
+              type="password"
+              required
+              autoComplete="current-password"
+              className={loginFieldClass}
+            />
+          </div>
+          {error ? (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {error}
+            </p>
+          ) : null}
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="h-12 w-full rounded-xl bg-slate-900 px-4 text-base font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:pointer-events-none disabled:opacity-50"
+          >
+            {isSubmitting ? "Вход…" : "Войти"}
+          </button>
+        </form>
+      </div>
+    </div>
   );
 }

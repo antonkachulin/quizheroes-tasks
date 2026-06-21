@@ -1,6 +1,7 @@
 "use client";
 
 import type { TaskListItem } from "@/lib/task-list";
+import { resolveUserColor } from "@/lib/user-color";
 import {
   formatWeekRangeLabel,
   shiftUtcMondayKey,
@@ -11,15 +12,27 @@ import type {
   FormEvent,
   KeyboardEvent,
   ReactNode,
-  TouchEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { QUIZHEROES_LOGO_SRC } from "@/components/quizheroes-logo";
+import {
+  BarChart3,
+  Calendar,
+  LayoutGrid,
+  Menu,
+  MessageCircle,
+  MoreHorizontal,
+  Repeat2,
+  Users,
+  X,
+} from "lucide-react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-const TASK_STATUSES = ["backlog", "todo", "in_progress", "done"] as const;
+const TASK_STATUSES = ["backlog", "week", "todo", "in_progress", "done"] as const;
 
-const REVIEW_CARRY_STATUSES: readonly string[] = ["todo", "in_progress"];
+const REVIEW_CARRY_STATUSES: readonly string[] = ["week", "todo", "in_progress"];
 
 function compareSortOrder(a: TaskListItem, b: TaskListItem): number {
   const oa = a.sortOrder ?? 0;
@@ -61,6 +74,99 @@ function moveTaskIdToEnd(ids: string[], draggedId: string): string[] {
   return [...ids.filter((id) => id !== draggedId), draggedId];
 }
 
+function taskCreatorId(task: TaskListItem): string {
+  return task.createdById ?? task.userId;
+}
+
+function isMyPrivateTask(task: TaskListItem, userId: string): boolean {
+  return task.isPrivate === true && taskCreatorId(task) === userId;
+}
+
+function privateTaskInScope(
+  task: TaskListItem,
+  weekMondayKey: string,
+): boolean {
+  if (task.status === "backlog") return true;
+  return sprintTaskBelongsToWeek(task, weekMondayKey);
+}
+
+const privateTaskBadgeClass =
+  "inline-flex rounded-full border border-violet-200 bg-violet-50 px-1.5 py-0 text-[10px] font-medium text-violet-700";
+
+const taskCardPrivateBadgeClass =
+  "inline-flex rounded-full border border-violet-100 bg-violet-50/70 px-1.5 py-px text-[9px] font-medium text-violet-400";
+
+const taskCardClass =
+  "relative box-border w-full max-w-full list-none cursor-pointer overflow-hidden rounded-[14px] border border-slate-200/60 bg-white min-w-0 shadow-[0_2px_10px_rgba(15,23,42,0.05)] transition-[transform,box-shadow,border-color] duration-150 ease-out hover:-translate-y-[2px] hover:border-slate-300/70 hover:shadow-[0_6px_16px_rgba(15,23,42,0.08)]";
+
+const taskCardStripeClass =
+  "pointer-events-none absolute bottom-3 left-0 top-3 w-1 rounded-r-full";
+
+const kanbanColumnClass =
+  "flex min-w-0 max-w-full flex-col overflow-x-hidden rounded-[20px] bg-[#EBEEF2] p-3.5 transition-colors sm:p-4";
+
+const kanbanColumnDragOverClass =
+  "bg-[#E4E8ED] ring-1 ring-inset ring-slate-300/45";
+
+const kanbanColumnTitleClass =
+  "mb-3.5 min-w-0 max-w-full break-words text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500";
+
+const tasksContentShellClass =
+  "mx-auto w-full max-w-none md:w-[calc(100vw-110px)]";
+
+const kanbanBoardClass =
+  "hidden min-w-0 md:grid md:grid-cols-[repeat(5,minmax(260px,1fr))] md:gap-5";
+
+const modalOverlayMobileClass =
+  "max-md:items-stretch max-md:justify-start max-md:bg-white max-md:p-0 max-md:backdrop-blur-none";
+
+const modalPanelMobileClass =
+  "max-md:h-full max-md:max-h-none max-md:rounded-none max-md:border-0 max-md:shadow-none";
+
+const taskModalOverlayMobileClass =
+  "max-md:items-stretch max-md:justify-start max-md:bg-white max-md:p-0";
+
+const taskModalCardMobileClass =
+  "max-md:h-full max-md:max-h-none max-md:w-full max-md:max-w-none max-md:rounded-none max-md:shadow-none max-md:p-5";
+
+const mobileNavItemClass =
+  "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-white";
+
+const mobileNavItemActiveClass =
+  "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/60";
+
+const mobileKanbanBoardClass = "flex flex-col gap-1.5 md:hidden";
+
+const mobileKanbanSectionHeaderClass =
+  "flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-600 transition hover:bg-white/50";
+
+const mobileTaskStatusMenuBtnClass =
+  "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-lg leading-none text-slate-400 transition hover:bg-slate-100 hover:text-slate-700";
+
+const mobileStatusSheetRootClass =
+  "fixed inset-0 z-[95] flex flex-col justify-end bg-slate-900/40 md:hidden";
+
+const mobileStatusSheetPanelClass =
+  "flex w-full max-h-[50vh] min-h-[40vh] flex-col rounded-t-[20px] bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-5 shadow-[0_-8px_40px_rgba(15,23,42,0.12)]";
+
+const mobileStatusSheetTitleClass =
+  "text-base font-semibold tracking-tight text-slate-900";
+
+const mobileStatusSheetOptionClass =
+  "flex w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-800 transition hover:bg-slate-50 active:bg-slate-100 disabled:cursor-default disabled:opacity-45";
+
+const mobileStatusSheetCancelClass =
+  "mt-auto flex w-full items-center justify-center rounded-xl px-4 py-3 text-sm font-medium text-slate-500 transition hover:bg-slate-50 active:bg-slate-100";
+
+const mobileBottomBarClass =
+  "fixed bottom-3 left-4 right-4 z-[88] flex h-16 items-stretch gap-1 rounded-[24px] border border-slate-200/70 bg-white px-2 shadow-[0_8px_32px_rgba(15,23,42,0.12)] md:hidden";
+
+const mobileBottomBarBtnClass =
+  "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] font-medium text-slate-500 transition hover:text-slate-800";
+
+const mobileBottomBarBtnActiveClass =
+  "bg-slate-100 text-slate-900";
+
 function sprintTaskBelongsToWeek(
   task: TaskListItem,
   selectedMondayKey: string,
@@ -76,6 +182,7 @@ function sprintTaskBelongsToWeek(
 
 const COLUMN_LABELS: Record<(typeof TASK_STATUSES)[number], string> = {
   backlog: "Backlog",
+  week: "Неделя",
   todo: "To do",
   in_progress: "В работе",
   done: "Сделано",
@@ -95,20 +202,6 @@ function useIsMobileViewport(): boolean {
   return isMobile;
 }
 
-function adjacentTaskStatus(
-  status: string,
-  direction: "next" | "prev",
-): (typeof TASK_STATUSES)[number] | null {
-  const idx = TASK_STATUSES.indexOf(
-    status as (typeof TASK_STATUSES)[number],
-  );
-  if (idx < 0) return null;
-  if (direction === "next") {
-    return idx < TASK_STATUSES.length - 1 ? TASK_STATUSES[idx + 1]! : null;
-  }
-  return idx > 0 ? TASK_STATUSES[idx - 1]! : null;
-}
-
 const TASK_PRIORITIES = [1, 2, 3, 4, 5] as const;
 
 const TASK_EFFORTS = [1, 2, 3, 5, 8, 13] as const;
@@ -121,6 +214,27 @@ const SORT_OPTIONS = [
 
 function cx(...parts: (string | false | undefined | null)[]) {
   return parts.filter(Boolean).join(" ");
+}
+
+function UserColorSwatch({
+  user,
+  className,
+}: {
+  user: { id: string; color?: string | null } | null | undefined;
+  className?: string;
+}) {
+  const color = resolveUserColor(user);
+  if (!color) return null;
+  return (
+    <span
+      className={cx(
+        "inline-block shrink-0 rounded-full border border-slate-200",
+        className ?? "size-3",
+      )}
+      style={{ backgroundColor: color }}
+      aria-hidden
+    />
+  );
 }
 
 const DESCRIPTION_URL_RE = /https?:\/\/[^\s]+/gi;
@@ -159,7 +273,7 @@ function renderDescriptionWithLinks(text: string): ReactNode {
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-amber-400 underline decoration-amber-500/50 underline-offset-2 hover:text-amber-300"
+          className="text-sky-700 underline decoration-sky-300 underline-offset-2 hover:text-sky-900"
         >
           {href}
         </a>,
@@ -198,7 +312,7 @@ function renderChatMessageLinks(text: string, messageId: string): ReactNode {
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="break-all text-sky-400 underline decoration-sky-500/40 underline-offset-2 hover:text-sky-300"
+          className="break-all text-sky-700 underline decoration-sky-300 underline-offset-2 hover:text-sky-900"
         >
           {href}
         </a>,
@@ -242,14 +356,28 @@ const CHAT_QUICK_EMOJIS = [
 ] as const;
 
 const btnChatPrimarySm =
-  "inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-zinc-950 shadow transition hover:bg-amber-400 disabled:pointer-events-none disabled:opacity-50";
+  "inline-flex shrink-0 items-center justify-center rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:pointer-events-none disabled:opacity-50";
 
 const btnChatGhostSm =
-  "inline-flex shrink-0 items-center justify-center rounded-lg border border-zinc-600 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-500 hover:bg-zinc-700";
+  "inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:bg-slate-50";
 
-function TasksChatPanel() {
+function TasksChatPanel({
+  mobileOpen = false,
+  onMobileOpenChange,
+}: {
+  mobileOpen?: boolean;
+  onMobileOpenChange?: (open: boolean) => void;
+}) {
   const isMobile = useIsMobileViewport();
-  const [open, setOpen] = useState(false);
+  const [desktopOpen, setDesktopOpen] = useState(false);
+  const open = isMobile ? mobileOpen : desktopOpen;
+  const setOpen = useCallback(
+    (next: boolean) => {
+      if (isMobile) onMobileOpenChange?.(next);
+      else setDesktopOpen(next);
+    },
+    [isMobile, onMobileOpenChange],
+  );
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [messages, setMessages] = useState<ChatRow[]>([]);
   const [draft, setDraft] = useState("");
@@ -340,14 +468,14 @@ function TasksChatPanel() {
   const chatPanel = open ? (
         <div
           className={cx(
-            "pointer-events-auto flex flex-col overflow-hidden bg-zinc-950/98 shadow-2xl shadow-black/50",
+            "pointer-events-auto flex flex-col overflow-hidden bg-white shadow-lg shadow-slate-200/80",
             isMobile
               ? "fixed inset-0 z-[92] border-0"
-              : "max-h-[min(28rem,calc(100vh-5rem))] w-[min(100vw-2rem,22rem)] rounded-xl border border-zinc-700/90 ring-1 ring-zinc-800/80 backdrop-blur-sm",
+              : "max-h-[min(28rem,calc(100vh-5rem))] w-[min(100vw-2rem,22rem)] rounded-xl border border-slate-200 ring-1 ring-slate-100",
           )}
         >
-          <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900/90 px-3 py-2">
-            <span className="text-sm font-semibold text-zinc-100">
+          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/80 px-3 py-2">
+            <span className="text-sm font-semibold text-slate-900">
               Командный чат
             </span>
             <button
@@ -368,22 +496,22 @@ function TasksChatPanel() {
             className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3"
           >
             {loading && messages.length === 0 ? (
-              <p className="text-center text-xs text-zinc-500">Загрузка…</p>
+              <p className="text-center text-xs text-slate-500">Загрузка…</p>
             ) : messages.length === 0 ? (
-              <p className="text-center text-xs text-zinc-500">
+              <p className="text-center text-xs text-slate-500">
                 Пока нет сообщений
               </p>
             ) : (
               messages.map((msg) => (
                 <div
                   key={msg.id}
-                  className="rounded-lg border border-zinc-800/80 bg-zinc-900/60 px-2.5 py-2"
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2"
                 >
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px]">
-                    <span className="font-semibold text-amber-400/95">
+                    <span className="font-semibold text-slate-800">
                       {msg.user.login}
                     </span>
-                    <span className="tabular-nums text-zinc-500">
+                    <span className="tabular-nums text-slate-400">
                       {new Date(msg.createdAt).toLocaleString("ru-RU", {
                         day: "2-digit",
                         month: "2-digit",
@@ -392,7 +520,7 @@ function TasksChatPanel() {
                       })}
                     </span>
                   </div>
-                  <div className="mt-1 whitespace-pre-wrap break-words text-sm leading-snug text-zinc-200 [overflow-wrap:anywhere]">
+                  <div className="mt-1 whitespace-pre-wrap break-words text-sm leading-snug text-slate-700 [overflow-wrap:anywhere]">
                     {renderChatMessageLinks(msg.text, msg.id)}
                   </div>
                 </div>
@@ -401,12 +529,12 @@ function TasksChatPanel() {
           </div>
 
           {error ? (
-            <p className="border-t border-zinc-800/80 px-3 py-1.5 text-xs text-red-400">
+            <p className="border-t border-slate-200 px-3 py-1.5 text-xs text-red-600">
               {error}
             </p>
           ) : null}
 
-          <div className="relative border-t border-zinc-800 bg-zinc-900/90 p-2">
+          <div className="relative border-t border-slate-200 bg-slate-50/80 p-2">
             <div className="relative mb-2 flex gap-1.5">
               <textarea
                 ref={textareaRef}
@@ -420,14 +548,14 @@ function TasksChatPanel() {
                   }
                 }}
                 placeholder="Сообщение…"
-                className="min-w-0 flex-1 resize-none rounded-lg border border-zinc-600 bg-zinc-950/80 px-2.5 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/45 focus:outline-none focus:ring-1 focus:ring-amber-500/25"
+                className="min-w-0 flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/8"
               />
               <button
                 type="button"
                 className={cx(
                   btnChatGhostSm,
                   "size-[2.625rem] shrink-0 items-center justify-center px-0 py-0 text-xl leading-none",
-                  emojiOpen && "border-amber-500/50 bg-zinc-700",
+                  emojiOpen && "border-slate-400 bg-slate-100",
                 )}
                 aria-label="Выбрать эмодзи"
                 aria-expanded={emojiOpen}
@@ -437,7 +565,7 @@ function TasksChatPanel() {
               </button>
               {emojiOpen ? (
                 <div
-                  className="absolute bottom-full right-0 z-20 mb-1 max-h-[min(12rem,40vh)] w-[11.5rem] overflow-y-auto rounded-lg border border-zinc-600 bg-zinc-950 p-2 shadow-xl ring-1 ring-zinc-800"
+                  className="absolute bottom-full right-0 z-20 mb-1 max-h-[min(12rem,40vh)] w-[11.5rem] overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 shadow-lg ring-1 ring-slate-100"
                   role="listbox"
                   aria-label="Быстрые эмодзи"
                 >
@@ -447,7 +575,7 @@ function TasksChatPanel() {
                         key={em}
                         type="button"
                         role="option"
-                        className="flex size-8 items-center justify-center rounded-md text-lg leading-none hover:bg-zinc-800"
+                        className="flex size-8 items-center justify-center rounded-md text-lg leading-none hover:bg-slate-100"
                         onClick={() => insertEmoji(em)}
                       >
                         {em}
@@ -481,59 +609,131 @@ function TasksChatPanel() {
             document.body,
           )
         : null}
-      <div
-        className={cx(
-          "pointer-events-none fixed z-[85] flex flex-col items-end gap-2",
-          isMobile ? "bottom-[4.75rem] right-3" : "bottom-4 right-4",
-        )}
-      >
-        {!isMobile && chatPanel}
-
-        {!open ? (
-          <button
-            type="button"
-            className={cx(
-              "pointer-events-auto border border-zinc-600 bg-zinc-900/95 text-zinc-100 shadow-lg shadow-black/40 ring-1 ring-zinc-700/80 transition hover:border-amber-500/50 hover:bg-zinc-800 hover:text-amber-100",
-              isMobile
-                ? "flex size-11 items-center justify-center rounded-full text-lg"
-                : "rounded-full px-4 py-2.5 text-sm font-semibold",
-            )}
-            aria-expanded={open}
-            aria-label="Открыть чат"
-            onClick={() => setOpen(true)}
-          >
-            {isMobile ? "💬" : "Чат"}
-          </button>
-        ) : null}
-      </div>
+      {!isMobile ? (
+        <div className="pointer-events-none fixed bottom-4 right-4 z-[85] flex flex-col items-end gap-2">
+          {chatPanel}
+          {!open ? (
+            <button
+              type="button"
+              className="pointer-events-auto rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-md shadow-slate-200/60 ring-1 ring-slate-100 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+              aria-expanded={open}
+              aria-label="Открыть чат"
+              onClick={() => setOpen(true)}
+            >
+              Чат
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </>
   );
 }
 
 const fieldLabelClass =
-  "mb-1 block text-xs font-medium uppercase tracking-wide text-zinc-400";
+  "mb-1 block text-xs font-medium text-slate-500";
 
 const fieldInputClass =
-  "w-full rounded-lg border border-zinc-600 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 shadow-inner placeholder:text-zinc-500 focus:border-amber-500/50 focus:outline-none focus:ring-2 focus:ring-amber-500/20";
+  "w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/8";
 
 const fieldSelectClass =
-  "w-full rounded-lg border border-zinc-600 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 focus:border-amber-500/50 focus:outline-none focus:ring-2 focus:ring-amber-500/20";
+  "w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/8";
 
-/** Компактная панель недели: маленькие квадратные стрелки */
+const modalOverlayClass =
+  "fixed inset-0 flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-[1px]";
+
+const taskModalOverlayClass =
+  "fixed inset-0 z-[100] flex items-center justify-center bg-[rgba(15,23,42,0.12)] p-4 transition-opacity duration-200 ease-out";
+
+const taskModalCardClass =
+  "relative max-h-[min(90vh,calc(100dvh-2rem))] w-[760px] max-w-[92vw] overflow-y-auto rounded-[24px] bg-white p-8 shadow-[0_24px_80px_rgba(15,23,42,0.12)] transition-[transform,opacity] duration-200 ease-out";
+
+const modalPanelClass =
+  "max-h-[90vh] w-full overflow-y-auto rounded-[20px] border border-slate-200/80 bg-white p-5 shadow-xl shadow-slate-300/25";
+
+const modalTitleClass =
+  "text-lg font-semibold tracking-tight text-slate-900";
+
+const modalSectionTitleClass = "text-xs font-medium text-slate-500";
+
+const modalFooterClass =
+  "mt-5 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3.5";
+
+const modalErrorClass =
+  "rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700";
+
+const btnModalGhostClass =
+  "inline-flex items-center justify-center rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:pointer-events-none disabled:opacity-50";
+
+/** Стрелки календаря / мобильных колонок */
 const weekNavArrowBtnClass =
-  "inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-zinc-600 bg-zinc-800 text-sm leading-none text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-700";
+  "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-sm leading-none text-slate-500 transition hover:bg-slate-100 hover:text-slate-800";
+
+/** Переключатель недели в шапке */
+const weekSwitcherArrowBtnClass =
+  "inline-flex size-8 shrink-0 items-center justify-center rounded-full text-base leading-none text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 sm:size-9";
 
 const weekSelectClass =
-  "min-w-0 w-[min(100%,16rem)] max-w-full rounded-md border border-zinc-600 bg-zinc-900 px-2 py-1.5 text-sm text-zinc-100 focus:border-amber-500/50 focus:outline-none focus:ring-2 focus:ring-amber-500/20 sm:w-64";
+  "max-w-full cursor-pointer appearance-none rounded-lg border-0 bg-transparent px-2 py-1.5 text-center text-xs font-medium tabular-nums text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10 sm:text-sm";
 
 const btnPrimaryClass =
-  "inline-flex items-center justify-center rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 shadow transition hover:bg-amber-400 disabled:pointer-events-none disabled:opacity-50";
+  "inline-flex items-center justify-center rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:pointer-events-none disabled:opacity-50 sm:px-3.5 sm:py-2 sm:text-sm";
 
 const btnSecondaryClass =
-  "inline-flex items-center justify-center rounded-lg border border-zinc-600 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-700";
+  "inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50";
+
+const btnGhostClass =
+  "inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:pointer-events-none disabled:opacity-50";
+
+const btnToolbarClass =
+  "inline-flex items-center justify-center rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-400 transition hover:bg-slate-50 hover:text-slate-600 disabled:pointer-events-none disabled:opacity-50";
+
+const sidebarNavItemClass =
+  "group relative flex size-11 items-center justify-center rounded-2xl text-slate-500 transition hover:bg-white/70 hover:text-slate-700";
+
+const sidebarNavItemActiveClass =
+  "bg-white text-slate-900 shadow-sm before:absolute before:bottom-2.5 before:left-1.5 before:top-2.5 before:w-0.5 before:rounded-full before:bg-blue-500 before:content-['']";
+
+function SidebarNavButton({
+  label,
+  active,
+  onClick,
+  children,
+  ariaExpanded,
+}: {
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+  ariaExpanded?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-expanded={ariaExpanded}
+      className={cx(sidebarNavItemClass, active && sidebarNavItemActiveClass)}
+      onClick={onClick}
+    >
+      {children}
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute left-[calc(100%+10px)] top-1/2 z-50 -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+      >
+        {label}
+      </span>
+    </button>
+  );
+}
 
 const btnDangerClass =
-  "inline-flex items-center justify-center rounded-lg border border-red-900/60 bg-red-950/50 px-3 py-1.5 text-xs font-medium text-red-300 transition hover:border-red-800 hover:bg-red-950/70";
+  "inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 transition hover:border-red-300 hover:bg-red-100";
+
+const tabToggleActiveClass =
+  "bg-slate-100 text-slate-900";
+
+const tabToggleInactiveClass =
+  "text-slate-500 hover:bg-slate-50 hover:text-slate-800";
 
 type TaskModalCommentRow = {
   id: string;
@@ -561,31 +761,29 @@ function TaskModalCommentsSection({
   onSubmit: () => void;
 }) {
   return (
-    <div className="mt-8 border-t border-zinc-800 pt-6">
-      <h3 className="text-sm font-semibold text-zinc-100">Комментарии</h3>
+    <div className="mt-6 border-t border-slate-100 pt-5">
+      <h3 className="text-sm font-semibold text-slate-900">Комментарии</h3>
       {error ? (
-        <p className="mt-2 rounded-lg border border-red-900/50 bg-red-950/30 px-3 py-2 text-xs text-red-300">
-          {error}
-        </p>
+        <p className={cx(modalErrorClass, "mt-2 text-xs")}>{error}</p>
       ) : null}
-      <div className="mt-3 max-h-52 space-y-3 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-950/50 px-3 py-3">
+      <div className="mt-2.5 max-h-52 space-y-2.5 overflow-y-auto rounded-xl bg-slate-50 px-3 py-2.5">
         {loading && comments.length === 0 ? (
-          <p className="text-center text-xs text-zinc-500">Загрузка…</p>
+          <p className="text-center text-xs text-slate-500">Загрузка…</p>
         ) : comments.length === 0 ? (
-          <p className="text-center text-xs text-zinc-500">
+          <p className="text-center text-xs text-slate-500">
             Пока нет комментариев
           </p>
         ) : (
           comments.map((c) => (
             <div
               key={c.id}
-              className="border-b border-zinc-800/80 pb-3 last:border-0 last:pb-0"
+              className="border-b border-slate-200/80 pb-2.5 last:border-0 last:pb-0"
             >
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px]">
-                <span className="font-semibold text-amber-400/95">
+                <span className="font-semibold text-slate-800">
                   {c.user.login}
                 </span>
-                <span className="tabular-nums text-zinc-500">
+                <span className="tabular-nums text-slate-400">
                   {new Date(c.createdAt).toLocaleString("ru-RU", {
                     day: "2-digit",
                     month: "2-digit",
@@ -595,14 +793,14 @@ function TaskModalCommentsSection({
                   })}
                 </span>
               </div>
-              <div className="mt-1 whitespace-pre-wrap break-words text-sm leading-snug text-zinc-200 [overflow-wrap:anywhere]">
+              <div className="mt-1 whitespace-pre-wrap break-words text-sm leading-snug text-slate-700 [overflow-wrap:anywhere]">
                 {renderChatMessageLinks(c.text, c.id)}
               </div>
             </div>
           ))
         )}
       </div>
-      <div className="mt-4">
+      <div className="mt-3">
         <label htmlFor="task-modal-comment" className={fieldLabelClass}>
           Новый комментарий
         </label>
@@ -612,7 +810,7 @@ function TaskModalCommentsSection({
           value={draft}
           onChange={(e) => onDraftChange(e.target.value)}
           placeholder="Текст комментария…"
-          className={cx(fieldInputClass, "mt-1 min-h-[72px] resize-y")}
+          className={cx(fieldInputClass, "mt-1 min-h-[68px] resize-y")}
         />
         <div className="mt-2 flex justify-end">
           <button
@@ -629,25 +827,19 @@ function TaskModalCommentsSection({
   );
 }
 
-function priorityBadgeClass(priority: number): string {
-  if (priority === 5) {
-    return "inline-flex rounded-full border border-red-500/45 bg-red-950/70 px-2 py-0.5 text-xs font-semibold text-red-300";
-  }
-  if (priority === 4 || priority === 3) {
-    return "inline-flex rounded-full border border-amber-500/45 bg-amber-950/60 px-2 py-0.5 text-xs font-semibold text-amber-200";
-  }
-  return "inline-flex rounded-full border border-zinc-600 bg-zinc-800 px-2 py-0.5 text-xs font-semibold text-zinc-400";
+function priorityBadgeClass(_priority: number): string {
+  return "inline-flex rounded-full border border-slate-200/80 bg-slate-50/90 px-2 py-0.5 text-[9px] font-medium tabular-nums text-slate-500";
 }
 
 function effortBadgeClass(): string {
-  return "inline-flex rounded-full border border-zinc-600 bg-zinc-800/90 px-2 py-0.5 text-xs font-medium text-zinc-300";
+  return "inline-flex rounded-full border border-slate-200/80 bg-slate-50/90 px-2 py-0.5 text-[9px] font-medium tabular-nums text-slate-500";
 }
 
 function priorityPreviewTextClass(priority: unknown): string {
-  if (typeof priority !== "number") return "text-zinc-400";
-  if (priority === 5) return "font-semibold text-red-400";
-  if (priority === 4 || priority === 3) return "font-semibold text-amber-300";
-  return "text-zinc-400";
+  if (typeof priority !== "number") return "text-slate-500";
+  if (priority === 5) return "font-semibold text-red-600";
+  if (priority === 4 || priority === 3) return "font-semibold text-amber-700";
+  return "text-slate-600";
 }
 
 function startOfLocalDay(d: Date): Date {
@@ -681,6 +873,26 @@ function isTaskDueDatePast(
     return today > dueDay;
   }
   return Date.now() > due.getTime();
+}
+
+function isTaskOverdue(task: {
+  dueDate: string | Date | null | undefined;
+  status: string;
+}): boolean {
+  if (task.status === "done") return false;
+  return isTaskDueDatePast(task.dueDate);
+}
+
+function formatRecurrenceNextDate(
+  value: string | Date | null | undefined,
+): string {
+  if (value == null) return "—";
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("ru-RU", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
 }
 
 function formatTaskDueDate(
@@ -787,6 +999,7 @@ type UserOption = {
   id: string;
   login: string;
   role: string;
+  color?: string | null;
 };
 
 type TasksClientProps = {
@@ -816,6 +1029,7 @@ export default function TasksClient({
   const [createEventAt, setCreateEventAt] = useState("");
   const [createAssigneeId, setCreateAssigneeId] = useState("");
   const [createRecurrenceDays, setCreateRecurrenceDays] = useState("");
+  const [createIsPrivate, setCreateIsPrivate] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [users, setUsers] = useState<UserOption[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -830,6 +1044,7 @@ export default function TasksClient({
   const [editDueDate, setEditDueDate] = useState("");
   const [editEventAt, setEditEventAt] = useState("");
   const [editRecurrenceDays, setEditRecurrenceDays] = useState("");
+  const [editIsPrivate, setEditIsPrivate] = useState(false);
   const [sortBy, setSortBy] =
     useState<(typeof SORT_OPTIONS)[number]["value"]>("newest");
   const [dragOverColumn, setDragOverColumn] = useState<string | null>(null);
@@ -838,10 +1053,11 @@ export default function TasksClient({
     position: "before" | "after";
   } | null>(null);
   const isMobileViewport = useIsMobileViewport();
-  const [mobileColumnIndex, setMobileColumnIndex] = useState(0);
-  const columnSwipeRef = useRef({ x: 0, y: 0 });
-  const taskSwipeRef = useRef({ x: 0, y: 0, didSwipe: false });
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [isTaskModalEntered, setIsTaskModalEntered] = useState(false);
+  const taskModalCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const skipCardClickOpenRef = useRef(false);
   const [isReviewMode, setIsReviewMode] = useState(false);
@@ -852,6 +1068,7 @@ export default function TasksClient({
   const [tasksViewTab, setTasksViewTab] = useState<"board" | "calendar">(
     "board",
   );
+  const [isChatOpen, setIsChatOpen] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const n = new Date();
     return { year: n.getFullYear(), month: n.getMonth() };
@@ -869,9 +1086,34 @@ export default function TasksClient({
   const [newUserRole, setNewUserRole] = useState<"admin" | "user">("user");
   const [usersModalError, setUsersModalError] = useState<string | null>(null);
   const [isUsersSubmitting, setIsUsersSubmitting] = useState(false);
-  const [isRecurrenceRunSubmitting, setIsRecurrenceRunSubmitting] =
-    useState(false);
-  const [isOverdueRunSubmitting, setIsOverdueRunSubmitting] = useState(false);
+  const [myColorDraft, setMyColorDraft] = useState("#BFDBFE");
+  const [isColorSaving, setIsColorSaving] = useState(false);
+  const [isRecurrencesModalOpen, setIsRecurrencesModalOpen] = useState(false);
+  const [isStatsExpanded, setIsStatsExpanded] = useState(false);
+  const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+  const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
+  const [mobileStatusMenuTaskId, setMobileStatusMenuTaskId] = useState<
+    string | null
+  >(null);
+  const [mobileSectionExpanded, setMobileSectionExpanded] = useState<
+    Partial<Record<(typeof TASK_STATUSES)[number], boolean>>
+  >({});
+  const toolsMenuRef = useRef<HTMLDivElement>(null);
+  const [recurrenceTasks, setRecurrenceTasks] = useState<TaskListItem[]>([]);
+  const [recurrencesLoading, setRecurrencesLoading] = useState(false);
+  const [recurrencesModalError, setRecurrencesModalError] = useState<
+    string | null
+  >(null);
+  const [stoppingRecurrenceId, setStoppingRecurrenceId] = useState<
+    string | null
+  >(null);
+  const [savingRecurrenceId, setSavingRecurrenceId] = useState<string | null>(
+    null,
+  );
+  const [recurrenceIntervalDrafts, setRecurrenceIntervalDrafts] = useState<
+    Record<string, string>
+  >({});
   const [modalTaskComments, setModalTaskComments] = useState<
     TaskModalCommentRow[]
   >([]);
@@ -899,10 +1141,7 @@ export default function TasksClient({
     keys.add(weekMondayKey);
     return [...keys].sort().map((key) => ({
       key,
-      label:
-        key === todayMondayKey
-          ? `${formatWeekRangeLabel(key)} · текущая`
-          : formatWeekRangeLabel(key),
+      label: formatWeekRangeLabel(key),
     }));
   }, [todayMondayKey, weekMondayKey]);
 
@@ -911,18 +1150,38 @@ export default function TasksClient({
   }, [initialTasks]);
 
   useEffect(() => {
+    if (taskModalCloseTimerRef.current) {
+      clearTimeout(taskModalCloseTimerRef.current);
+      taskModalCloseTimerRef.current = null;
+    }
     setSelectedTaskId(null);
+    setIsTaskModalEntered(false);
     setIsModalEditing(false);
     setIsReviewMode(false);
     setCarrySelection({});
   }, [weekMondayKey]);
 
+  useEffect(
+    () => () => {
+      if (taskModalCloseTimerRef.current) {
+        clearTimeout(taskModalCloseTimerRef.current);
+      }
+    },
+    [],
+  );
+
   const loadUsers = useCallback(async () => {
     const response = await fetch("/api/users");
     if (!response.ok) return;
     const data = (await response.json()) as { users: UserOption[] };
-    setUsers(data.users);
-  }, []);
+    const list = data.users ?? [];
+    setUsers(list);
+    const me = list.find((u) => u.id === currentUserId);
+    if (me) {
+      setMyColorDraft(resolveUserColor(me) ?? "#BFDBFE");
+    }
+    return list;
+  }, [currentUserId]);
 
   useEffect(() => {
     void loadUsers();
@@ -965,9 +1224,23 @@ export default function TasksClient({
     setIsModalEditing(false);
   }, [selectedTaskId]);
 
+  useEffect(() => {
+    if (!selectedTask) {
+      setIsTaskModalEntered(false);
+      return;
+    }
+    if (taskModalCloseTimerRef.current) {
+      clearTimeout(taskModalCloseTimerRef.current);
+      taskModalCloseTimerRef.current = null;
+    }
+    setIsTaskModalEntered(false);
+    const frame = requestAnimationFrame(() => setIsTaskModalEntered(true));
+    return () => cancelAnimationFrame(frame);
+  }, [selectedTask?.id]);
+
   const loadEditFormFromTask = useCallback((task: TaskListItem) => {
     setEditTitle(task.title);
-    setEditDescription(task.description);
+    setEditDescription(task.description ?? "");
     setEditStatus(task.status);
     setEditPriority(
       typeof task.priority === "number" && task.priority >= 1 && task.priority <= 5
@@ -991,7 +1264,25 @@ export default function TasksClient({
         ? String(interval)
         : "",
     );
+    setEditIsPrivate(task.isPrivate === true);
   }, []);
+
+  const closeTaskModal = useCallback(() => {
+    if (isModalEditing) {
+      const t = tasks.find((x) => x.id === selectedTaskId);
+      if (t) loadEditFormFromTask(t);
+      setIsModalEditing(false);
+      return;
+    }
+    setIsTaskModalEntered(false);
+    if (taskModalCloseTimerRef.current) {
+      clearTimeout(taskModalCloseTimerRef.current);
+    }
+    taskModalCloseTimerRef.current = setTimeout(() => {
+      setSelectedTaskId(null);
+      taskModalCloseTimerRef.current = null;
+    }, 200);
+  }, [isModalEditing, selectedTaskId, tasks, loadEditFormFromTask]);
 
   useEffect(() => {
     if (selectedTaskId == null) return;
@@ -999,20 +1290,14 @@ export default function TasksClient({
     document.body.style.overflow = "hidden";
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (isModalEditing) {
-        const t = tasks.find((x) => x.id === selectedTaskId);
-        if (t) loadEditFormFromTask(t);
-        setIsModalEditing(false);
-      } else {
-        setSelectedTaskId(null);
-      }
+      closeTaskModal();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [selectedTaskId, isModalEditing, tasks, loadEditFormFromTask]);
+  }, [selectedTaskId, closeTaskModal]);
 
   const resetCreateForm = useCallback(() => {
     setTitle("");
@@ -1024,6 +1309,7 @@ export default function TasksClient({
     setCreateEventAt("");
     setCreateAssigneeId("");
     setCreateRecurrenceDays("");
+    setCreateIsPrivate(false);
   }, []);
 
   const closeCreateModal = useCallback(() => {
@@ -1046,6 +1332,11 @@ export default function TasksClient({
   }, [isCreateModalOpen, closeCreateModal]);
 
   function openCreateModal() {
+    if (taskModalCloseTimerRef.current) {
+      clearTimeout(taskModalCloseTimerRef.current);
+      taskModalCloseTimerRef.current = null;
+    }
+    setIsTaskModalEntered(false);
     setSelectedTaskId(null);
     resetCreateForm();
     setIsCreateModalOpen(true);
@@ -1068,7 +1359,7 @@ export default function TasksClient({
         task.assignee?.login?.toLowerCase() ?? "";
       return (
         task.title.toLowerCase().includes(q) ||
-        task.description.toLowerCase().includes(q) ||
+        (task.description ?? "").toLowerCase().includes(q) ||
         assigneeHaystack.includes(q)
       );
     });
@@ -1108,6 +1399,21 @@ export default function TasksClient({
     return list;
   }, [assigneeScopeTasks, sortBy]);
 
+  const mobileSectionResetKey = `${weekMondayKey}|${searchQuery}|${assigneeScope}|${sortBy}`;
+
+  useEffect(() => {
+    setMobileSectionExpanded(
+      Object.fromEntries(
+        TASK_STATUSES.map((status) => {
+          const count = sortedFilteredTasks.filter((task) =>
+            taskInKanbanColumn(task, status, weekMondayKey),
+          ).length;
+          return [status, count > 0];
+        }),
+      ) as Record<(typeof TASK_STATUSES)[number], boolean>,
+    );
+  }, [mobileSectionResetKey, sortedFilteredTasks, weekMondayKey]);
+
   const calendarMonthGrid = useMemo(
     () => buildCalendarMonthGrid(calendarMonth.year, calendarMonth.month),
     [calendarMonth.year, calendarMonth.month],
@@ -1142,17 +1448,40 @@ export default function TasksClient({
   );
 
   const taskStats = useMemo(() => {
+    const teamTasks = tasks.filter((t) => !t.isPrivate);
     return {
-      total: tasks.length,
-      done: tasks.filter((t) => t.status === "done").length,
-      inProgress: tasks.filter((t) => t.status === "in_progress").length,
-      todo: tasks.filter((t) => t.status === "todo").length,
+      total: teamTasks.length,
+      done: teamTasks.filter((t) => t.status === "done").length,
+      inProgress: teamTasks.filter((t) => t.status === "in_progress").length,
+      todo: teamTasks.filter((t) => t.status === "todo").length,
     };
   }, [tasks]);
+
+  const privateTaskStats = useMemo(() => {
+    const mine = tasks.filter(
+      (t) =>
+        isMyPrivateTask(t, currentUserId) &&
+        privateTaskInScope(t, weekMondayKey),
+    );
+    const done = mine.filter(
+      (t) =>
+        t.status === "done" && sprintTaskBelongsToWeek(t, weekMondayKey),
+    );
+    const effortSum = done.reduce(
+      (sum, t) =>
+        sum +
+        (typeof t.effort === "number" && Number.isFinite(t.effort)
+          ? t.effort
+          : 0),
+      0,
+    );
+    return { total: mine.length, done: done.length, effortSum };
+  }, [tasks, currentUserId, weekMondayKey]);
 
   const doneWorkloadByAssignee = useMemo(() => {
     const done = tasks.filter(
       (t) =>
+        !t.isPrivate &&
         t.status === "done" &&
         sprintTaskBelongsToWeek(t, weekMondayKey),
     );
@@ -1299,6 +1628,7 @@ export default function TasksClient({
         ...(createDueDate ? { dueDate: createDueDate } : {}),
         ...(createEventAt.trim() ? { eventAt: createEventAt } : {}),
         ...(createAssigneeId ? { assigneeId: createAssigneeId } : {}),
+        ...(createIsPrivate ? { isPrivate: true } : {}),
         ...recurrencePayload,
       }),
     });
@@ -1327,54 +1657,97 @@ export default function TasksClient({
     closeCreateModal();
   }
 
-  async function handleRecurrenceRun() {
-    setError(null);
-    setIsRecurrenceRunSubmitting(true);
+  const loadRecurrenceTasks = useCallback(async () => {
+    setRecurrencesLoading(true);
+    setRecurrencesModalError(null);
     try {
-      const response = await fetch("/api/tasks/recurring/run", {
-        method: "POST",
+      const response = await fetch("/api/tasks/recurring");
+      if (!response.ok) {
+        setRecurrencesModalError("Не удалось загрузить повторы");
+        return;
+      }
+      const data = (await response.json()) as { tasks: TaskListItem[] };
+      const tasks = data.tasks ?? [];
+      setRecurrenceTasks(tasks);
+      setRecurrenceIntervalDrafts(
+        Object.fromEntries(
+          tasks.map((t) => [
+            t.id,
+            typeof t.recurrenceIntervalDays === "number" &&
+            t.recurrenceIntervalDays > 0
+              ? String(t.recurrenceIntervalDays)
+              : "",
+          ]),
+        ),
+      );
+    } catch {
+      setRecurrencesModalError("Не удалось загрузить повторы");
+    } finally {
+      setRecurrencesLoading(false);
+    }
+  }, []);
+
+  function openRecurrencesModal() {
+    setRecurrencesModalError(null);
+    setIsRecurrencesModalOpen(true);
+    void loadRecurrenceTasks();
+  }
+
+  function closeRecurrencesModal() {
+    setIsRecurrencesModalOpen(false);
+    setRecurrencesModalError(null);
+    setRecurrenceIntervalDrafts({});
+  }
+
+  async function handleSaveRecurrenceInterval(taskId: string) {
+    const raw = recurrenceIntervalDrafts[taskId]?.trim() ?? "";
+    const n = raw === "" ? NaN : parseInt(raw, 10);
+    const stop = !Number.isFinite(n) || n <= 0;
+
+    setRecurrencesModalError(null);
+    setSavingRecurrenceId(taskId);
+    try {
+      const response = await fetch(`/api/tasks/${taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recurrenceIntervalDays: stop ? null : n,
+        }),
       });
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as
           | { error?: string }
           | null;
-        setError(payload?.error ?? "Не удалось создать повторяющиеся задачи");
+        setRecurrencesModalError(
+          payload?.error ?? "Не удалось сохранить частоту повтора",
+        );
         return;
+      }
+      if (stop) {
+        setRecurrenceTasks((prev) => prev.filter((t) => t.id !== taskId));
+        setRecurrenceIntervalDrafts((prev) => {
+          const next = { ...prev };
+          delete next[taskId];
+          return next;
+        });
+      } else {
+        await loadRecurrenceTasks();
       }
       await reloadTasks();
     } catch {
-      setError("Не удалось создать повторяющиеся задачи");
+      setRecurrencesModalError("Не удалось сохранить частоту повтора");
     } finally {
-      setIsRecurrenceRunSubmitting(false);
+      setSavingRecurrenceId(null);
     }
   }
 
-  async function handleOverdueRun() {
-    setError(null);
-    setIsOverdueRunSubmitting(true);
+  async function handleStopRecurrence(taskId?: string) {
+    const id = taskId ?? selectedTaskId;
+    if (!id) return;
+    setRecurrencesModalError(null);
+    setStoppingRecurrenceId(id);
     try {
-      const response = await fetch("/api/tasks/overdue-reminders/run", {
-        method: "POST",
-      });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as
-          | { error?: string }
-          | null;
-        setError(payload?.error ?? "Не удалось проверить просрочки");
-        return;
-      }
-    } catch {
-      setError("Не удалось проверить просрочки");
-    } finally {
-      setIsOverdueRunSubmitting(false);
-    }
-  }
-
-  async function handleStopRecurrence() {
-    if (!selectedTaskId) return;
-    setError(null);
-    try {
-      const response = await fetch(`/api/tasks/${selectedTaskId}`, {
+      const response = await fetch(`/api/tasks/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ recurrenceStop: true }),
@@ -1383,12 +1756,25 @@ export default function TasksClient({
         const payload = (await response.json().catch(() => null)) as
           | { error?: string }
           | null;
-        setError(payload?.error ?? "Не удалось остановить повторение");
+        const message = payload?.error ?? "Не удалось остановить повторение";
+        if (isRecurrencesModalOpen) {
+          setRecurrencesModalError(message);
+        } else {
+          setError(message);
+        }
         return;
       }
+      setRecurrenceTasks((prev) => prev.filter((t) => t.id !== id));
       await reloadTasks();
     } catch {
-      setError("Не удалось остановить повторение");
+      const message = "Не удалось остановить повторение";
+      if (isRecurrencesModalOpen) {
+        setRecurrencesModalError(message);
+      } else {
+        setError(message);
+      }
+    } finally {
+      setStoppingRecurrenceId(null);
     }
   }
 
@@ -1454,6 +1840,43 @@ export default function TasksClient({
     setUsersModalError(null);
   }
 
+  function applyUserColorToTasks(userId: string, color: string | null) {
+    setTasks((prev) =>
+      prev.map((t) => {
+        if (t.assigneeId !== userId || !t.assignee) return t;
+        return { ...t, assignee: { ...t.assignee, color } };
+      }),
+    );
+  }
+
+  async function handleSaveMyColor() {
+    setUsersModalError(null);
+    setIsColorSaving(true);
+    try {
+      const response = await fetch("/api/users/me/color", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ color: myColorDraft }),
+      });
+      const payload = (await response.json().catch(() => null)) as
+        | { error?: string; user?: UserOption }
+        | null;
+      if (!response.ok || !payload?.user) {
+        setUsersModalError(payload?.error ?? "Не удалось сохранить цвет");
+        return;
+      }
+      const updated = payload.user;
+      setUsers((prev) =>
+        prev.map((u) => (u.id === updated.id ? { ...u, ...updated } : u)),
+      );
+      applyUserColorToTasks(updated.id, updated.color ?? null);
+    } catch {
+      setUsersModalError("Не удалось сохранить цвет");
+    } finally {
+      setIsColorSaving(false);
+    }
+  }
+
   async function handleCreateUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!isAdmin) return;
@@ -1509,6 +1932,80 @@ export default function TasksClient({
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [isUsersModalOpen]);
+
+  useEffect(() => {
+    if (!isRecurrencesModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      closeRecurrencesModal();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isRecurrencesModalOpen]);
+
+  useEffect(() => {
+    if (!isToolsMenuOpen) return;
+    const onDocClick = (event: MouseEvent) => {
+      if (
+        toolsMenuRef.current &&
+        !toolsMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsToolsMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [isToolsMenuOpen]);
+
+  useEffect(() => {
+    if (!isMobileViewport) {
+      setIsMobileNavOpen(false);
+      setIsMobileFiltersOpen(false);
+      setMobileStatusMenuTaskId(null);
+      setIsChatOpen(false);
+    }
+  }, [isMobileViewport]);
+
+  useEffect(() => {
+    if (!mobileStatusMenuTaskId || !isMobileViewport) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setMobileStatusMenuTaskId(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [mobileStatusMenuTaskId, isMobileViewport]);
+
+  function closeMobileStatusSheet() {
+    setMobileStatusMenuTaskId(null);
+  }
+
+  useEffect(() => {
+    if (!isMobileNavOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setIsMobileNavOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isMobileNavOpen]);
+
+  function closeMobileNav() {
+    setIsMobileNavOpen(false);
+  }
 
   useEffect(() => {
     if (!isTelegramModalOpen) return;
@@ -1607,6 +2104,13 @@ export default function TasksClient({
       body.weekStart = weekMondayKey;
     }
 
+    if (
+      prevTask &&
+      (isAdmin || taskCreatorId(prevTask) === currentUserId)
+    ) {
+      body.isPrivate = editIsPrivate;
+    }
+
     const response = await fetch(`/api/tasks/${selectedTaskId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -1641,6 +2145,7 @@ export default function TasksClient({
       return;
     }
 
+    setIsTaskModalEntered(false);
     setSelectedTaskId(null);
     setIsModalEditing(false);
     await reloadTasks();
@@ -1822,57 +2327,6 @@ export default function TasksClient({
     };
   }
 
-  function handleMobileColumnTouchStart(e: TouchEvent) {
-    columnSwipeRef.current = {
-      x: e.touches[0]?.clientX ?? 0,
-      y: e.touches[0]?.clientY ?? 0,
-    };
-  }
-
-  function handleMobileColumnTouchEnd(e: TouchEvent) {
-    const touch = e.changedTouches[0];
-    if (!touch) return;
-    const dx = touch.clientX - columnSwipeRef.current.x;
-    const dy = touch.clientY - columnSwipeRef.current.y;
-    if (Math.abs(dx) < 48 || Math.abs(dy) > Math.abs(dx)) return;
-    if (dx < 0) {
-      setMobileColumnIndex((i) => Math.min(TASK_STATUSES.length - 1, i + 1));
-    } else {
-      setMobileColumnIndex((i) => Math.max(0, i - 1));
-    }
-  }
-
-  function handleTaskTouchStart(e: TouchEvent) {
-    taskSwipeRef.current = {
-      x: e.touches[0]?.clientX ?? 0,
-      y: e.touches[0]?.clientY ?? 0,
-      didSwipe: false,
-    };
-  }
-
-  function handleTaskTouchEnd(task: TaskListItem) {
-    return (e: TouchEvent) => {
-      const touch = e.changedTouches[0];
-      if (!touch) return;
-      const dx = touch.clientX - taskSwipeRef.current.x;
-      const dy = touch.clientY - taskSwipeRef.current.y;
-      if (Math.abs(dx) < 52 || Math.abs(dy) > Math.abs(dx) * 0.85) return;
-      const nextStatus =
-        dx > 0
-          ? adjacentTaskStatus(task.status, "next")
-          : adjacentTaskStatus(task.status, "prev");
-      if (!nextStatus || nextStatus === task.status) return;
-      taskSwipeRef.current.didSwipe = true;
-      skipCardClickOpenRef.current = true;
-      const nextIdx = TASK_STATUSES.indexOf(nextStatus);
-      if (nextIdx >= 0) setMobileColumnIndex(nextIdx);
-      void handleStatusChange(task.id, nextStatus);
-      window.setTimeout(() => {
-        skipCardClickOpenRef.current = false;
-      }, 200);
-    };
-  }
-
   function renderKanbanColumn(
     columnStatus: (typeof TASK_STATUSES)[number],
     options: { mobile: boolean; showColumnTitle?: boolean },
@@ -1881,16 +2335,20 @@ export default function TasksClient({
       taskInKanbanColumn(task, columnStatus, weekMondayKey),
     );
     const enableDrag = !isMobileViewport && !options.mobile;
+    const isMobileSectionExpanded =
+      !options.mobile ||
+      (mobileSectionExpanded[columnStatus] ?? columnTasks.length > 0);
 
     return (
       <div
         key={options.mobile ? `mobile-${columnStatus}` : columnStatus}
         className={cx(
-          "flex min-w-0 max-w-full flex-col overflow-x-hidden rounded-xl border border-zinc-800 bg-zinc-900/35 transition-colors",
-          options.mobile ? "min-h-[50vh] p-2" : "min-h-[220px] p-3",
+          kanbanColumnClass,
+          options.mobile ? "min-h-0" : "min-h-[220px]",
+          options.mobile && !isMobileSectionExpanded && "p-2.5 sm:p-2.5",
           enableDrag &&
             dragOverColumn === columnStatus &&
-            "border-amber-500/50 bg-amber-950/25 ring-2 ring-amber-500/40",
+            kanbanColumnDragOverClass,
         )}
         {...(enableDrag
           ? {
@@ -1904,11 +2362,35 @@ export default function TasksClient({
             }
           : {})}
       >
-        {options.showColumnTitle !== false && !options.mobile ? (
-          <div className="mb-3 min-w-0 max-w-full break-words border-b border-zinc-800 pb-2 text-sm font-semibold text-zinc-200">
-            {COLUMN_LABELS[columnStatus]}
-          </div>
+        {options.showColumnTitle !== false ? (
+          options.mobile ? (
+            <button
+              type="button"
+              className={mobileKanbanSectionHeaderClass}
+              aria-expanded={isMobileSectionExpanded}
+              onClick={() =>
+                setMobileSectionExpanded((prev) => ({
+                  ...prev,
+                  [columnStatus]: !(
+                    prev[columnStatus] ?? columnTasks.length > 0
+                  ),
+                }))
+              }
+            >
+              <span aria-hidden className="w-4 shrink-0 text-slate-500">
+                {isMobileSectionExpanded ? "▼" : "▶"}
+              </span>
+              <span className="min-w-0 truncate">
+                {COLUMN_LABELS[columnStatus].toUpperCase()} ({columnTasks.length})
+              </span>
+            </button>
+          ) : (
+            <div className={kanbanColumnTitleClass}>
+              {COLUMN_LABELS[columnStatus]} ({columnTasks.length})
+            </div>
+          )
         ) : null}
+        {isMobileSectionExpanded ? (
         <ul
           className="min-h-0 w-full min-w-0 max-w-full flex-1 space-y-0 overflow-x-hidden p-0 [&>li]:list-none"
           {...(enableDrag
@@ -1921,24 +2403,22 @@ export default function TasksClient({
             : {})}
         >
           {columnTasks.map((task) => {
-            const overdue = isTaskDueDatePast(task.dueDate);
-            const compact = options.mobile;
+            const overdue = isTaskOverdue(task);
+            const assigneeColor = resolveUserColor(task.assignee);
             return (
               <li
                 key={task.id}
                 className={cx(
-                  "box-border w-full max-w-full list-none cursor-pointer overflow-hidden rounded-xl border border-zinc-700/90 bg-zinc-800/80 min-w-0 transition hover:border-zinc-600",
-                  compact ? "mb-2 p-2.5" : "mb-3 p-4",
-                  overdue &&
-                    "border-amber-700/55 bg-amber-950/25 ring-1 ring-amber-500/25",
+                  taskCardClass,
+                  options.mobile ? "mb-1.5 p-2.5" : "mb-2 p-3.5",
                   enableDrag &&
                     dragInsert?.taskId === task.id &&
                     dragInsert.position === "before" &&
-                    "border-t-2 border-t-amber-400",
+                    "border-t-2 border-t-slate-400",
                   enableDrag &&
                     dragInsert?.taskId === task.id &&
                     dragInsert.position === "after" &&
-                    "border-b-2 border-b-amber-400",
+                    "border-b-2 border-b-slate-400",
                 )}
                 draggable={enableDrag}
                 {...(enableDrag
@@ -1956,239 +2436,491 @@ export default function TasksClient({
                       onDragOver: handleTaskDragOver(task.id, columnStatus),
                       onDrop: handleTaskDrop(task.id, columnStatus),
                     }
-                  : {
-                      onTouchStart: handleTaskTouchStart,
-                      onTouchEnd: handleTaskTouchEnd(task),
-                    })}
+                  : {})}
                 onClick={() => {
                   if (skipCardClickOpenRef.current) return;
-                  if (taskSwipeRef.current.didSwipe) {
-                    taskSwipeRef.current.didSwipe = false;
-                    return;
-                  }
                   setSelectedTaskId(task.id);
                 }}
               >
+                {options.mobile ? (
+                  <div
+                    className="absolute right-2 top-2 z-10"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      className={mobileTaskStatusMenuBtnClass}
+                      aria-label="Сменить статус"
+                      aria-haspopup="dialog"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMobileStatusMenuTaskId(task.id);
+                      }}
+                    >
+                      ⋯
+                    </button>
+                  </div>
+                ) : null}
+                {assigneeColor ? (
+                  <span
+                    className={taskCardStripeClass}
+                    style={{ backgroundColor: assigneeColor }}
+                    aria-hidden
+                  />
+                ) : null}
                 <div
                   className={cx(
-                    "max-w-full break-words font-semibold leading-snug text-zinc-50 [overflow-wrap:anywhere]",
-                    compact ? "text-sm" : "text-lg",
+                    "max-w-full break-words font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere]",
+                    options.mobile ? "pr-8 text-base" : "text-base",
                   )}
                 >
                   {task.title}
+                  {task.isPrivate ? (
+                    <span
+                      className={cx(
+                        taskCardPrivateBadgeClass,
+                        "ml-1.5 align-middle",
+                      )}
+                    >
+                      Личная
+                    </span>
+                  ) : null}
+                  {overdue ? (
+                    <span className="ml-1.5" aria-label="Просрочено">
+                      ⏳
+                    </span>
+                  ) : null}
                 </div>
                 <div
                   className={cx(
-                    "flex max-w-full flex-wrap items-center gap-1.5 break-words",
-                    compact ? "mt-1" : "mt-2 gap-2",
+                    "flex max-w-full flex-wrap items-center break-words",
+                    options.mobile ? "mt-1 gap-1" : "mt-2 gap-1.5",
                   )}
                 >
                   {typeof task.priority === "number" &&
                   task.priority >= 1 &&
                   task.priority <= 5 ? (
-                    <span
-                      className={cx(
-                        priorityBadgeClass(task.priority),
-                        compact && "px-1.5 py-0 text-[10px]",
-                      )}
-                    >
+                    <span className={priorityBadgeClass(task.priority)}>
                       P {task.priority}
                     </span>
                   ) : null}
                   {typeof task.effort === "number" ? (
-                    <span
-                      className={cx(
-                        effortBadgeClass(),
-                        compact && "px-1.5 py-0 text-[10px]",
-                      )}
-                    >
-                      E {task.effort}
-                    </span>
+                    <span className={effortBadgeClass()}>E {task.effort}</span>
                   ) : null}
                   {(task._count?.comments ?? 0) > 0 ? (
                     <span
                       className={cx(
-                        "inline-flex items-center gap-0.5 font-medium tabular-nums text-zinc-400",
-                        compact ? "text-[10px]" : "text-[11px]",
+                        "inline-flex items-center gap-0.5 font-medium tabular-nums text-slate-400",
+                        "text-[11px]",
                       )}
                     >
                       💬 {task._count?.comments ?? 0}
                     </span>
                   ) : null}
-                  {compact && overdue ? (
-                    <span className="text-[10px] font-medium text-amber-400">
-                      просрочено
-                    </span>
-                  ) : null}
                 </div>
-                {!compact ? (
-                  <>
-                    <div className="mt-2 max-w-full break-words text-xs text-zinc-500 [overflow-wrap:anywhere]">
-                      Исполнитель:{" "}
-                      <span className="text-zinc-300">
-                        {task.assignee?.login ?? "—"}
-                      </span>
-                    </div>
-                    <div className="mt-1 max-w-full break-words text-xs text-zinc-500 [overflow-wrap:anywhere]">
-                      Постановщик:{" "}
-                      <span className="text-zinc-300">
-                        {task.createdBy?.login ?? "—"}
-                      </span>
-                    </div>
-                    <div
-                      className={cx(
-                        "mt-1 max-w-full break-words text-xs [overflow-wrap:anywhere]",
-                        overdue
-                          ? "font-semibold text-amber-400"
-                          : "text-zinc-500",
-                      )}
-                    >
-                      Дедлайн: {formatTaskDueDate(task.dueDate) ?? "—"}
-                    </div>
-                    {task.eventAt ? (
-                      <div className="mt-1 max-w-full break-words text-xs text-sky-400/90 [overflow-wrap:anywhere]">
-                        Событие: {formatTaskEventAt(task.eventAt) ?? "—"}
-                      </div>
-                    ) : null}
-                  </>
+                <div
+                  className={cx(
+                    "max-w-full break-words text-[11px] leading-tight text-slate-500 [overflow-wrap:anywhere]",
+                    options.mobile ? "mt-1" : "mt-2",
+                  )}
+                >
+                  Исполнитель:{" "}
+                  <span className="text-slate-600">
+                    {task.assignee?.login ?? "—"}
+                  </span>
+                </div>
+                {!options.mobile ? (
+                  <div className="mt-0.5 max-w-full break-words text-[11px] leading-tight text-slate-500 [overflow-wrap:anywhere]">
+                    Постановщик:{" "}
+                    <span className="text-slate-600">
+                      {task.createdBy?.login ?? "—"}
+                    </span>
+                  </div>
+                ) : null}
+                <div
+                  className={cx(
+                    "mt-0.5 max-w-full break-words text-[11px] leading-tight [overflow-wrap:anywhere]",
+                    overdue
+                      ? "font-medium text-red-600"
+                      : "text-slate-500",
+                  )}
+                >
+                  Дедлайн:{" "}
+                  <span className={overdue ? "text-red-600" : "text-slate-600"}>
+                    {formatTaskDueDate(task.dueDate) ?? "—"}
+                  </span>
+                  {overdue ? " ⏳" : ""}
+                </div>
+                {task.eventAt ? (
+                  <div className="mt-1 max-w-full break-words text-[11px] leading-snug text-slate-400 [overflow-wrap:anywhere]">
+                    Событие:{" "}
+                    <span className="text-slate-500">
+                      {formatTaskEventAt(task.eventAt) ?? "—"}
+                    </span>
+                  </div>
                 ) : null}
               </li>
             );
           })}
         </ul>
+        ) : null}
       </div>
     );
   }
 
-  const mobileColumnStatus = TASK_STATUSES[mobileColumnIndex] ?? "todo";
-
   return (
     <>
-    <div className="relative left-1/2 w-screen max-w-none -translate-x-1/2 px-2 sm:px-5 lg:px-10">
-      <div className="w-full max-w-none space-y-3 rounded-2xl border border-zinc-800/90 bg-zinc-950 p-3 shadow-2xl shadow-black/40 sm:space-y-5 sm:p-6">
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight text-zinc-50 sm:text-2xl">
-          Задачи QuizHeroes
-        </h2>
-        <p className="mt-0.5 hidden text-sm text-zinc-500 sm:block">
-          Канбан-доска задач
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-lg border border-zinc-700 bg-zinc-900/70 px-2 py-1.5 sm:gap-y-2 sm:px-3 sm:py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
-          <button
-            type="button"
-            aria-label="Предыдущая неделя"
-            className={weekNavArrowBtnClass}
-            onClick={() =>
-              router.push(
-                `/tasks?week=${encodeURIComponent(
-                  shiftUtcMondayKey(weekMondayKey, -1),
-                )}`,
-              )
-            }
-          >
-            ←
-          </button>
-          <label
-            htmlFor="tasks-week-select"
-            className="sr-only shrink-0 sm:not-sr-only sm:text-xs sm:font-medium sm:text-zinc-400"
-          >
-            Неделя
-          </label>
-          <select
-            id="tasks-week-select"
-            aria-label="Неделя спринта"
-            className={weekSelectClass}
-            value={weekMondayKey}
-            onChange={(event) => {
-              router.push(
-                `/tasks?week=${encodeURIComponent(event.target.value)}`,
-              );
+    <div className="flex min-h-0 w-full flex-1 bg-[#eef2f7]">
+      <div className={cx("flex min-h-0", tasksContentShellClass)}>
+      <aside className="sticky top-0 hidden h-[calc(100dvh-2.75rem)] w-[86px] shrink-0 flex-col border-r border-slate-200/50 bg-[#F1F4F8] md:flex">
+        <nav
+          className="flex flex-1 flex-col items-center gap-1 px-2 py-3"
+          aria-label="Разделы задач"
+        >
+          <SidebarNavButton
+            label="Доска"
+            active={tasksViewTab === "board" && !isStatsExpanded}
+            onClick={() => {
+              setTasksViewTab("board");
+              setIsStatsExpanded(false);
             }}
           >
-            {weekSelectOptions.map((opt) => (
-              <option key={opt.key} value={opt.key}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            <LayoutGrid className="size-5" strokeWidth={1.75} aria-hidden />
+          </SidebarNavButton>
+          <SidebarNavButton
+            label="Календарь"
+            active={tasksViewTab === "calendar" && !isStatsExpanded}
+            onClick={() => {
+              setTasksViewTab("calendar");
+              setIsStatsExpanded(false);
+            }}
+          >
+            <Calendar className="size-5" strokeWidth={1.75} aria-hidden />
+          </SidebarNavButton>
+          <SidebarNavButton
+            label="Повторы"
+            active={isRecurrencesModalOpen}
+            onClick={() => openRecurrencesModal()}
+          >
+            <Repeat2 className="size-5" strokeWidth={1.75} aria-hidden />
+          </SidebarNavButton>
+          <SidebarNavButton
+            label="Пользователи"
+            active={isUsersModalOpen}
+            onClick={() => openUsersModal()}
+          >
+            <Users className="size-5" strokeWidth={1.75} aria-hidden />
+          </SidebarNavButton>
+          <SidebarNavButton
+            label="Статистика"
+            active={isStatsExpanded}
+            ariaExpanded={isStatsExpanded}
+            onClick={() => setIsStatsExpanded((prev) => !prev)}
+          >
+            <BarChart3 className="size-5" strokeWidth={1.75} aria-hidden />
+          </SidebarNavButton>
+        </nav>
+        <div
+          ref={toolsMenuRef}
+          className="relative flex justify-center border-t border-slate-200/60 px-2 py-2"
+        >
+          <SidebarNavButton
+            label="Инструменты"
+            active={isToolsMenuOpen}
+            ariaExpanded={isToolsMenuOpen}
+            onClick={() => setIsToolsMenuOpen((open) => !open)}
+          >
+            <MoreHorizontal className="size-5" strokeWidth={1.75} aria-hidden />
+          </SidebarNavButton>
+          {isToolsMenuOpen ? (
+            <div
+              className="absolute bottom-full left-1/2 z-50 mb-1.5 w-44 -translate-x-1/2 rounded-lg border border-slate-200 bg-white py-1 shadow-lg ring-1 ring-slate-100"
+              role="menu"
+            >
+              <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                Инструменты
+              </div>
+              {!isReviewMode ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full px-2.5 py-1.5 text-left text-xs text-slate-700 transition hover:bg-slate-50"
+                  onClick={() => {
+                    setIsToolsMenuOpen(false);
+                    startReview();
+                  }}
+                >
+                  Review
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full px-2.5 py-1.5 text-left text-xs text-slate-700 transition hover:bg-slate-50"
+                  onClick={() => {
+                    setIsToolsMenuOpen(false);
+                    setIsReviewMode(false);
+                    setCarrySelection({});
+                  }}
+                >
+                  Выйти из Review
+                </button>
+              )}
+              {telegramConnected ? (
+                <>
+                  <div className="mx-2.5 flex items-center gap-1 border-t border-slate-100 py-1.5 text-[10px] text-emerald-600">
+                    <span
+                      className="size-1 rounded-full bg-emerald-500"
+                      aria-hidden
+                    />
+                    Telegram подключён
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full px-2.5 py-1.5 text-left text-xs text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                    disabled={isTelegramTestSubmitting}
+                    onClick={() => {
+                      setIsToolsMenuOpen(false);
+                      void handleTelegramTest();
+                    }}
+                  >
+                    {isTelegramTestSubmitting ? "Отправка…" : "Тест Telegram"}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full px-2.5 py-1.5 text-left text-xs text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                  disabled={isTelegramLinkSubmitting}
+                  onClick={() => {
+                    setIsToolsMenuOpen(false);
+                    void handleTelegramBind();
+                  }}
+                >
+                  {isTelegramLinkSubmitting ? "…" : "Подключить Telegram"}
+                </button>
+              )}
+            </div>
+          ) : null}
+        </div>
+      </aside>
+
+      <div className="min-w-0 flex-1 px-4 py-1.5 pb-[92px] md:py-3 md:pb-3 md:pl-6 md:pr-8">
+      <div className="w-full space-y-1.5 md:space-y-2">
+      <div className="overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-sm">
+        <div className="flex flex-col gap-1.5 px-3 py-2 sm:px-3.5 md:flex-row md:flex-wrap md:items-center md:gap-x-3 md:gap-y-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-100 md:hidden"
+              aria-label="Меню"
+              onClick={() => setIsMobileNavOpen(true)}
+            >
+              <Menu className="size-5" strokeWidth={1.75} aria-hidden />
+            </button>
+            <Image
+              src={QUIZHEROES_LOGO_SRC}
+              alt=""
+              width={512}
+              height={160}
+              className="h-5 max-h-[22px] w-auto md:h-6 md:max-h-[26px]"
+              aria-hidden
+            />
+            <h2 className="hidden min-w-0 truncate text-base font-semibold tracking-tight text-slate-900 md:block">
+              Задачи QuizHeroes
+            </h2>
+          </div>
+          <div className="flex w-full min-w-0 items-center justify-center md:flex-1">
+            <div className="inline-flex max-w-full items-center gap-4 sm:gap-5 md:gap-6">
+              <button
+                type="button"
+                aria-label="Предыдущая неделя"
+                className={weekSwitcherArrowBtnClass}
+                onClick={() =>
+                  router.push(
+                    `/tasks?week=${encodeURIComponent(
+                      shiftUtcMondayKey(weekMondayKey, -1),
+                    )}`,
+                  )
+                }
+              >
+                ←
+              </button>
+              <div className="min-w-0 shrink-0 text-center">
+                <label htmlFor="tasks-week-select" className="sr-only">
+                  Неделя
+                </label>
+                <select
+                  id="tasks-week-select"
+                  aria-label="Неделя спринта"
+                  className={weekSelectClass}
+                  value={weekMondayKey}
+                  onChange={(event) => {
+                    router.push(
+                      `/tasks?week=${encodeURIComponent(event.target.value)}`,
+                    );
+                  }}
+                >
+                  {weekSelectOptions.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                aria-label="Следующая неделя"
+                className={weekSwitcherArrowBtnClass}
+                onClick={() =>
+                  router.push(
+                    `/tasks?week=${encodeURIComponent(
+                      shiftUtcMondayKey(weekMondayKey, 1),
+                    )}`,
+                  )
+                }
+              >
+                →
+              </button>
+            </div>
+          </div>
           <button
             type="button"
-            aria-label="Следующая неделя"
-            className={weekNavArrowBtnClass}
-            onClick={() =>
-              router.push(
-                `/tasks?week=${encodeURIComponent(
-                  shiftUtcMondayKey(weekMondayKey, 1),
-                )}`,
-              )
-            }
+            className={cx(btnPrimaryClass, "w-full shrink-0 md:w-auto md:inline-flex")}
+            onClick={() => openCreateModal()}
           >
-            →
+            Создать задачу
           </button>
-        </div>
-        <div className="flex w-full justify-end sm:w-auto sm:shrink-0">
-          {!isReviewMode ? (
-            <button
-              type="button"
-              className={cx(btnSecondaryClass, "whitespace-nowrap px-2 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs")}
-              onClick={() => startReview()}
-            >
-              Review
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={cx(btnSecondaryClass, "whitespace-nowrap px-2 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs")}
-              onClick={() => {
-                setIsReviewMode(false);
-                setCarrySelection({});
-              }}
-            >
-              Выйти
-            </button>
-          )}
         </div>
       </div>
 
+        {isStatsExpanded ? (
+          <div className="space-y-2 rounded-xl border border-slate-200/70 bg-white px-3 py-2 shadow-sm sm:px-3.5">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600 sm:text-sm">
+              <span>
+                Всего задач:{" "}
+                <span className="font-semibold text-slate-900">
+                  {taskStats.total}
+                </span>
+              </span>
+              <span>
+                Done:{" "}
+                <span className="font-semibold text-emerald-700">
+                  {taskStats.done}
+                </span>
+              </span>
+              <span>
+                In progress:{" "}
+                <span className="font-semibold text-amber-700">
+                  {taskStats.inProgress}
+                </span>
+              </span>
+              <span>
+                Todo:{" "}
+                <span className="font-semibold text-sky-700">
+                  {taskStats.todo}
+                </span>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600 sm:text-sm">
+              <span>
+                Личных задач:{" "}
+                <span className="font-semibold text-violet-700">
+                  {privateTaskStats.total}
+                </span>
+              </span>
+              <span>
+                Выполнено личных:{" "}
+                <span className="font-semibold text-violet-700">
+                  {privateTaskStats.done}
+                </span>
+              </span>
+              <span>
+                Объем личных:{" "}
+                <span className="font-semibold tabular-nums text-violet-700">
+                  {privateTaskStats.effortSum} SP
+                </span>
+              </span>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-2.5 py-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                Выполнено за неделю по пользователям
+              </div>
+              {doneWorkloadByAssignee.length === 0 ? (
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Нет выполненных задач на этой неделе.
+                </p>
+              ) : (
+                <ul className="mt-1.5 divide-y divide-slate-200/80">
+                  {doneWorkloadByAssignee.map((row) => (
+                    <li
+                      key={row.key}
+                      className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-1.5 first:pt-0 last:pb-0"
+                    >
+                      <span className="min-w-0 break-words text-sm font-medium text-slate-900">
+                        {row.label}
+                      </span>
+                      <span className="max-w-full shrink-0 text-right text-xs leading-snug text-slate-500">
+                        <span>
+                          Выполнено задач:{" "}
+                          <span className="font-medium tabular-nums text-slate-800">
+                            {row.count}
+                          </span>
+                        </span>
+                        <span className="mx-2 text-slate-300">·</span>
+                        <span>
+                          Объём:{" "}
+                          <span className="font-medium tabular-nums text-emerald-700">
+                            {row.effortSum} SP
+                          </span>
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        ) : null}
+
       {isReviewMode ? (
-        <div className="rounded-xl border border-amber-600/35 bg-amber-950/15 px-4 py-4">
-          <h3 className="text-sm font-semibold text-amber-100">
+        <div className="rounded-xl border border-amber-200/70 bg-amber-50/70 px-3 py-3 sm:px-4">
+          <h3 className="text-sm font-semibold text-amber-900">
             Review спринта
           </h3>
-          <p className="mt-1 text-xs text-zinc-400">
-            Незавершённые задачи недели (to do и в работе). Отметьте,
+          <p className="mt-1 text-xs text-slate-600">
+            Незавершённые задачи недели (Неделя, to do и в работе). Отметьте,
             какие перенести на следующую неделю:{" "}
-            <span className="tabular-nums text-zinc-300">
+            <span className="tabular-nums text-slate-800">
               {formatWeekRangeLabel(shiftUtcMondayKey(weekMondayKey, 1))}
             </span>
             .
           </p>
           {incompleteTasksForReview.length === 0 ? (
-            <p className="mt-3 text-sm text-zinc-500">
+            <p className="mt-2 text-sm text-slate-500">
               Нет незавершённых задач.
             </p>
           ) : (
-            <ul className="mt-3 max-h-60 space-y-2 overflow-y-auto pr-1">
+            <ul className="mt-2 max-h-60 space-y-1.5 overflow-y-auto pr-1">
               {incompleteTasksForReview.map((task) => (
                 <li
                   key={task.id}
-                  className="flex gap-3 rounded-lg border border-zinc-700/80 bg-zinc-900/40 px-3 py-2"
+                  className="flex gap-3 rounded-[14px] border border-slate-200/70 bg-white px-3 py-2 shadow-sm"
                 >
-                  <label className="flex flex-1 cursor-pointer items-start gap-3 text-sm text-zinc-200">
+                  <label className="flex flex-1 cursor-pointer items-start gap-3 text-sm text-slate-700">
                     <input
                       type="checkbox"
-                      className="mt-1 shrink-0 rounded border-zinc-600"
+                      className="mt-1 shrink-0 rounded border-slate-300"
                       checked={carrySelection[task.id] === true}
                       onChange={() => toggleReviewCarry(task.id)}
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="font-medium text-zinc-100 break-words">
+                      <span className="font-medium text-slate-900 break-words">
                         {task.title}
                       </span>
-                      <span className="mt-0.5 block text-xs text-zinc-500">
+                      <span className="mt-0.5 block text-xs text-slate-500">
                         {COLUMN_LABELS[
                           task.status as (typeof TASK_STATUSES)[number]
                         ] ?? task.status}
@@ -2199,7 +2931,7 @@ export default function TasksClient({
               ))}
             </ul>
           )}
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               className={btnPrimaryClass}
@@ -2217,136 +2949,38 @@ export default function TasksClient({
         </div>
       ) : null}
 
-      <div className="hidden flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-zinc-800 bg-zinc-900/50 px-4 py-3 text-sm text-zinc-300 md:flex">
-        <span>
-          Всего задач:{" "}
-          <span className="font-semibold text-zinc-100">{taskStats.total}</span>
-        </span>
-        <span>
-          done:{" "}
-          <span className="font-semibold text-emerald-400/90">
-            {taskStats.done}
-          </span>
-        </span>
-        <span>
-          in_progress:{" "}
-          <span className="font-semibold text-amber-400/90">
-            {taskStats.inProgress}
-          </span>
-        </span>
-        <span>
-          todo:{" "}
-          <span className="font-semibold text-sky-400/90">{taskStats.todo}</span>
-        </span>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1 sm:gap-2">
-        {telegramConnected ? (
-          <>
-            <span className="inline-flex items-center rounded-full border border-emerald-700/55 bg-emerald-950/35 px-3 py-1.5 text-xs font-medium text-emerald-300/95">
-              Telegram подключен
-            </span>
-            <button
-              type="button"
-              className={btnSecondaryClass}
-              disabled={isTelegramTestSubmitting}
-              onClick={() => void handleTelegramTest()}
-            >
-              {isTelegramTestSubmitting ? "Отправка…" : "Тест Telegram"}
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            className={btnSecondaryClass}
-            disabled={isTelegramLinkSubmitting}
-            onClick={() => void handleTelegramBind()}
-          >
-            {isTelegramLinkSubmitting ? "Код…" : "Привязать Telegram"}
-          </button>
-        )}
-        {isAdmin ? (
-          <button
-            type="button"
-            className={btnSecondaryClass}
-            onClick={() => openUsersModal()}
-          >
-            Пользователи
-          </button>
-        ) : null}
-        {isAdmin ? (
-          <button
-            type="button"
-            className={btnSecondaryClass}
-            disabled={isRecurrenceRunSubmitting}
-            onClick={() => void handleRecurrenceRun()}
-          >
-            {isRecurrenceRunSubmitting
-              ? "Создание…"
-              : "Создать повторяющиеся задачи"}
-          </button>
-        ) : null}
-        {isAdmin ? (
-          <button
-            type="button"
-            className={btnSecondaryClass}
-            disabled={isOverdueRunSubmitting}
-            onClick={() => void handleOverdueRun()}
-          >
-            {isOverdueRunSubmitting ? "Проверка…" : "Проверить просрочки"}
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className={cx(btnPrimaryClass, "hidden md:inline-flex")}
-          onClick={() => openCreateModal()}
-        >
-          Создать задачу
-        </button>
-      </div>
-
       {error ? (
-        <p className="rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {error}
         </p>
       ) : null}
 
-      <div className="flex flex-wrap gap-1.5 sm:gap-2">
-        <button
-          type="button"
-          className={cx(
-            "rounded-lg border px-3 py-1.5 text-xs font-medium transition sm:px-4 sm:py-2 sm:text-sm",
-            tasksViewTab === "board"
-              ? "border-amber-500/60 bg-amber-500/15 text-amber-100"
-              : "border-zinc-600 bg-zinc-800/80 text-zinc-300 hover:border-zinc-500",
-          )}
-          onClick={() => setTasksViewTab("board")}
-        >
-          Доска
-        </button>
-        <button
-          type="button"
-          className={cx(
-            "rounded-lg border px-3 py-1.5 text-xs font-medium transition sm:px-4 sm:py-2 sm:text-sm",
-            tasksViewTab === "calendar"
-              ? "border-amber-500/60 bg-amber-500/15 text-amber-100"
-              : "border-zinc-600 bg-zinc-800/80 text-zinc-300 hover:border-zinc-500",
-          )}
-          onClick={() => setTasksViewTab("calendar")}
-        >
-          Календарь
-        </button>
-      </div>
-
       {(tasksViewTab === "calendar" || tasks.length > 0) ? (
-        <div className="mb-3 flex flex-wrap items-end gap-2 sm:mb-4 sm:gap-3">
-          <div>
+        <>
+          <button
+            type="button"
+            className={cx(
+              btnSecondaryClass,
+              "w-full justify-center md:hidden",
+            )}
+            aria-expanded={isMobileFiltersOpen}
+            onClick={() => setIsMobileFiltersOpen((open) => !open)}
+          >
+            {isMobileFiltersOpen ? "Скрыть фильтры" : "Фильтры"}
+          </button>
+          <div
+            className={cx(
+              "flex-col gap-3 rounded-xl border border-slate-200/70 bg-white px-3 py-3 shadow-sm md:flex md:flex-row md:flex-wrap md:items-end md:gap-2 md:py-1.5",
+              isMobileFiltersOpen ? "flex" : "hidden md:flex",
+            )}
+          >
+          <div className="w-full md:w-auto">
             <label htmlFor="sort-by" className={fieldLabelClass}>
               Сортировка
             </label>
             <select
               id="sort-by"
-              className={cx(fieldSelectClass, "min-w-[140px]")}
+              className={cx(fieldSelectClass, "w-full md:min-w-[140px]")}
               value={sortBy}
               onChange={(event) =>
                 setSortBy(
@@ -2361,7 +2995,7 @@ export default function TasksClient({
               ))}
             </select>
           </div>
-          <div className="min-w-[180px] flex-1">
+          <div className="w-full md:min-w-[180px] md:flex-1">
             <label htmlFor="task-search" className={fieldLabelClass}>
               Поиск
             </label>
@@ -2369,21 +3003,22 @@ export default function TasksClient({
               id="task-search"
               type="search"
               className={fieldInputClass}
+              placeholder="Поиск задач..."
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               autoComplete="off"
             />
           </div>
-          <div className="min-w-[200px]">
+          <div className="w-full md:min-w-[200px]">
             <span className={fieldLabelClass}>Показать</span>
             <div className="mt-1 flex flex-wrap gap-1">
               <button
                 type="button"
                 className={cx(
-                  "rounded-lg border px-3 py-1.5 text-sm font-medium transition",
+                  "rounded-md px-2 py-1 text-xs font-medium transition",
                   assigneeScope === "all"
-                    ? "border-amber-500/60 bg-amber-500/15 text-amber-100"
-                    : "border-zinc-600 bg-zinc-800/80 text-zinc-300 hover:border-zinc-500",
+                    ? tabToggleActiveClass
+                    : tabToggleInactiveClass,
                 )}
                 onClick={() => setAssigneeScope("all")}
               >
@@ -2392,10 +3027,10 @@ export default function TasksClient({
               <button
                 type="button"
                 className={cx(
-                  "rounded-lg border px-3 py-1.5 text-sm font-medium transition",
+                  "rounded-md px-2 py-1 text-xs font-medium transition",
                   assigneeScope === "mine"
-                    ? "border-amber-500/60 bg-amber-500/15 text-amber-100"
-                    : "border-zinc-600 bg-zinc-800/80 text-zinc-300 hover:border-zinc-500",
+                    ? tabToggleActiveClass
+                    : tabToggleInactiveClass,
                 )}
                 onClick={() => setAssigneeScope("mine")}
               >
@@ -2404,10 +3039,11 @@ export default function TasksClient({
             </div>
           </div>
         </div>
+        </>
       ) : null}
 
       {tasksViewTab === "calendar" ? (
-        <div className="overflow-x-auto rounded-xl border border-zinc-700/90 bg-zinc-900/40 px-4 py-4">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white px-4 py-4 shadow-sm">
           <div className="mb-4 flex min-w-[280px] flex-wrap items-center justify-between gap-3">
             <button
               type="button"
@@ -2422,7 +3058,7 @@ export default function TasksClient({
             >
               ←
             </button>
-            <div className="min-w-0 flex-1 text-center text-base font-semibold capitalize text-zinc-100">
+            <div className="min-w-0 flex-1 text-center text-base font-semibold capitalize text-slate-900">
               {calendarMonthTitle}
             </div>
             <button
@@ -2439,11 +3075,11 @@ export default function TasksClient({
               →
             </button>
           </div>
-          <div className="grid min-w-[640px] grid-cols-7 gap-1 border-b border-zinc-800 pb-2">
+          <div className="grid min-w-[640px] grid-cols-7 gap-1 border-b border-slate-200 pb-2">
             {CALENDAR_WEEKDAY_LABELS.map((label) => (
               <div
                 key={label}
-                className="text-center text-[11px] font-semibold uppercase tracking-wide text-zinc-500"
+                className="text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500"
               >
                 {label}
               </div>
@@ -2460,14 +3096,14 @@ export default function TasksClient({
                 <div
                   key={`${dayKey}-${cellIndex}`}
                   className={cx(
-                    "flex min-h-[92px] flex-col border border-zinc-800/90 bg-zinc-900/45 p-1.5",
-                    !inCurrentMonth && "bg-zinc-950/60 opacity-60",
+                    "flex min-h-[92px] flex-col border border-slate-200 bg-slate-50/60 p-1.5",
+                    !inCurrentMonth && "bg-slate-100/80 opacity-70",
                   )}
                 >
                   <div
                     className={cx(
                       "mb-1 text-right text-xs tabular-nums",
-                      inCurrentMonth ? "text-zinc-300" : "text-zinc-600",
+                      inCurrentMonth ? "text-slate-700" : "text-slate-400",
                     )}
                   >
                     {cellDate.getDate()}
@@ -2495,49 +3131,10 @@ export default function TasksClient({
           </div>
         </div>
       ) : tasks.length === 0 ? (
-        <p className="text-center text-sm text-zinc-500">No tasks yet.</p>
+        <p className="text-center text-sm text-slate-500">No tasks yet.</p>
       ) : (
         <>
-          <div className="rounded-xl border border-zinc-700/90 bg-zinc-900/40 px-4 py-3">
-            <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-              Выполнено за неделю
-            </div>
-            {doneWorkloadByAssignee.length === 0 ? (
-              <p className="mt-2 text-sm text-zinc-500">
-                Нет выполненных задач на этой неделе.
-              </p>
-            ) : (
-              <ul className="mt-3 divide-y divide-zinc-800/90">
-                {doneWorkloadByAssignee.map((row) => (
-                  <li
-                    key={row.key}
-                    className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 first:pt-0 last:pb-0"
-                  >
-                    <span className="min-w-0 break-words font-medium text-zinc-100">
-                      {row.label}
-                    </span>
-                    <span className="max-w-full shrink-0 text-right text-sm leading-snug text-zinc-400">
-                      <span className="text-zinc-400">
-                        Выполнено задач:{" "}
-                        <span className="font-medium tabular-nums text-zinc-200">
-                          {row.count}
-                        </span>
-                      </span>
-                      <span className="mx-2 text-zinc-600">·</span>
-                      <span className="text-zinc-400">
-                        Объём:{" "}
-                        <span className="font-medium tabular-nums text-emerald-400/90">
-                          {row.effortSum} SP
-                        </span>
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div className="hidden min-w-0 grid-cols-1 gap-4 md:grid md:grid-cols-2 xl:grid-cols-4">
+          <div className={kanbanBoardClass}>
             {TASK_STATUSES.map((columnStatus) =>
               renderKanbanColumn(columnStatus, {
                 mobile: false,
@@ -2546,99 +3143,209 @@ export default function TasksClient({
             )}
           </div>
 
-          <div
-            className="md:hidden"
-            onTouchStart={handleMobileColumnTouchStart}
-            onTouchEnd={handleMobileColumnTouchEnd}
-          >
-            <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-zinc-700/90 bg-zinc-900/60 px-2 py-2">
-              <button
-                type="button"
-                className={weekNavArrowBtnClass}
-                aria-label="Предыдущая колонка"
-                disabled={mobileColumnIndex === 0}
-                onClick={() =>
-                  setMobileColumnIndex((i) => Math.max(0, i - 1))
-                }
-              >
-                ←
-              </button>
-              <div className="min-w-0 flex-1 text-center">
-                <p className="truncate text-sm font-semibold text-zinc-100">
-                  {COLUMN_LABELS[mobileColumnStatus]}
-                </p>
-                <p className="text-[10px] text-zinc-500">
-                  Свайп влево/вправо — колонки
-                </p>
-              </div>
-              <button
-                type="button"
-                className={weekNavArrowBtnClass}
-                aria-label="Следующая колонка"
-                disabled={mobileColumnIndex >= TASK_STATUSES.length - 1}
-                onClick={() =>
-                  setMobileColumnIndex((i) =>
-                    Math.min(TASK_STATUSES.length - 1, i + 1),
-                  )
-                }
-              >
-                →
-              </button>
-            </div>
-            <div className="mb-2 flex justify-center gap-1.5">
-              {TASK_STATUSES.map((status, idx) => (
-                <button
-                  key={status}
-                  type="button"
-                  aria-label={COLUMN_LABELS[status]}
-                  className={cx(
-                    "size-2 rounded-full transition",
-                    idx === mobileColumnIndex
-                      ? "bg-amber-400"
-                      : "bg-zinc-600 hover:bg-zinc-500",
-                  )}
-                  onClick={() => setMobileColumnIndex(idx)}
-                />
-              ))}
-            </div>
-            <p className="mb-2 text-center text-[10px] text-zinc-600">
-              Свайп карточки вправо — следующий статус, влево — предыдущий
-            </p>
-            {renderKanbanColumn(mobileColumnStatus, {
-              mobile: true,
-              showColumnTitle: false,
-            })}
+          <div className={mobileKanbanBoardClass}>
+            {TASK_STATUSES.map((columnStatus) =>
+              renderKanbanColumn(columnStatus, {
+                mobile: true,
+                showColumnTitle: true,
+              }),
+            )}
           </div>
         </>
       )}
       </div>
+      </div>
+      </div>
     </div>
+
+    {isMobileNavOpen
+      ? createPortal(
+          <div className="fixed inset-0 z-[90] md:hidden">
+            <button
+              type="button"
+              className="absolute inset-0 bg-slate-900/30"
+              aria-label="Закрыть меню"
+              onClick={() => closeMobileNav()}
+            />
+            <aside
+              className="relative flex h-full w-[min(300px,88vw)] flex-col border-r border-slate-200/60 bg-[#F1F4F8] shadow-xl"
+              aria-label="Навигация"
+            >
+              <div className="flex items-center justify-between border-b border-slate-200/60 px-4 py-3">
+                <span className="text-sm font-semibold text-slate-900">Меню</span>
+                <button
+                  type="button"
+                  className="inline-flex size-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-white hover:text-slate-800"
+                  aria-label="Закрыть меню"
+                  onClick={() => closeMobileNav()}
+                >
+                  <X className="size-5" strokeWidth={1.75} aria-hidden />
+                </button>
+              </div>
+              <nav className="flex flex-1 flex-col gap-1 overflow-y-auto p-3">
+                <button
+                  type="button"
+                  className={cx(
+                    mobileNavItemClass,
+                    tasksViewTab === "board" &&
+                      !isStatsExpanded &&
+                      mobileNavItemActiveClass,
+                  )}
+                  onClick={() => {
+                    setTasksViewTab("board");
+                    setIsStatsExpanded(false);
+                    closeMobileNav();
+                  }}
+                >
+                  <LayoutGrid className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
+                  Доска
+                </button>
+                <button
+                  type="button"
+                  className={cx(
+                    mobileNavItemClass,
+                    tasksViewTab === "calendar" &&
+                      !isStatsExpanded &&
+                      mobileNavItemActiveClass,
+                  )}
+                  onClick={() => {
+                    setTasksViewTab("calendar");
+                    setIsStatsExpanded(false);
+                    closeMobileNav();
+                  }}
+                >
+                  <Calendar className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
+                  Календарь
+                </button>
+                <button
+                  type="button"
+                  className={cx(
+                    mobileNavItemClass,
+                    isRecurrencesModalOpen && mobileNavItemActiveClass,
+                  )}
+                  onClick={() => {
+                    openRecurrencesModal();
+                    closeMobileNav();
+                  }}
+                >
+                  <Repeat2 className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
+                  Повторы
+                </button>
+                <button
+                  type="button"
+                  className={cx(
+                    mobileNavItemClass,
+                    isUsersModalOpen && mobileNavItemActiveClass,
+                  )}
+                  onClick={() => {
+                    openUsersModal();
+                    closeMobileNav();
+                  }}
+                >
+                  <Users className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
+                  Пользователи
+                </button>
+                <button
+                  type="button"
+                  className={cx(
+                    mobileNavItemClass,
+                    isStatsExpanded && mobileNavItemActiveClass,
+                  )}
+                  onClick={() => {
+                    setIsStatsExpanded((prev) => !prev);
+                    closeMobileNav();
+                  }}
+                >
+                  <BarChart3 className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
+                  Статистика
+                </button>
+              </nav>
+              <div className="border-t border-slate-200/60 p-3">
+                <p className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                  Инструменты
+                </p>
+                {!isReviewMode ? (
+                  <button
+                    type="button"
+                    className={mobileNavItemClass}
+                    onClick={() => {
+                      startReview();
+                      closeMobileNav();
+                    }}
+                  >
+                    Review
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={mobileNavItemClass}
+                    onClick={() => {
+                      setIsReviewMode(false);
+                      setCarrySelection({});
+                      closeMobileNav();
+                    }}
+                  >
+                    Выйти из Review
+                  </button>
+                )}
+                {telegramConnected ? (
+                  <button
+                    type="button"
+                    className={cx(mobileNavItemClass, "mt-1")}
+                    disabled={isTelegramTestSubmitting}
+                    onClick={() => {
+                      closeMobileNav();
+                      void handleTelegramTest();
+                    }}
+                  >
+                    {isTelegramTestSubmitting
+                      ? "Отправка теста…"
+                      : "Тест Telegram"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={cx(mobileNavItemClass, "mt-1")}
+                    disabled={isTelegramLinkSubmitting}
+                    onClick={() => {
+                      closeMobileNav();
+                      void handleTelegramBind();
+                    }}
+                  >
+                    {isTelegramLinkSubmitting
+                      ? "Подключение…"
+                      : "Подключить Telegram"}
+                  </button>
+                )}
+              </div>
+            </aside>
+          </div>,
+          document.body,
+        )
+      : null}
 
     {isTelegramModalOpen
       ? createPortal(
           <div
-            className="fixed inset-0 z-[102] flex items-center justify-center bg-black/70 p-4"
+            className={cx(modalOverlayClass, modalOverlayMobileClass, "z-[102]")}
             role="dialog"
             aria-modal="true"
             aria-labelledby="telegram-link-modal-title"
           >
             <div
-              className="w-full max-w-md rounded-xl border border-zinc-700 bg-zinc-900 p-6 shadow-2xl"
+              className={cx(modalPanelClass, modalPanelMobileClass, "max-w-md")}
               onClick={(e) => e.stopPropagation()}
             >
-              <h2
-                id="telegram-link-modal-title"
-                className="text-lg font-semibold text-zinc-50"
-              >
+              <h2 id="telegram-link-modal-title" className={modalTitleClass}>
                 Привязка Telegram
               </h2>
-              <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-zinc-300">
+              <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-slate-600">
                 {`Напишите боту код:\n${telegramModalCode}`}
               </p>
-              <div className="mt-6 flex justify-end">
+              <div className={modalFooterClass}>
                 <button
                   type="button"
-                  className={btnSecondaryClass}
+                  className={btnModalGhostClass}
                   onClick={() => closeTelegramModal()}
                 >
                   Закрыть
@@ -2650,79 +3357,236 @@ export default function TasksClient({
         )
       : null}
 
-    {isAdmin && isUsersModalOpen
+    {isRecurrencesModalOpen
       ? createPortal(
           <div
-            className="fixed inset-0 z-[103] flex items-center justify-center bg-black/70 p-4"
+            className={cx(modalOverlayClass, modalOverlayMobileClass, "z-[103]")}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="recurrences-modal-title"
+            onClick={() => closeRecurrencesModal()}
+          >
+            <div
+              className={cx(modalPanelClass, modalPanelMobileClass, "max-w-lg")}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <h2 id="recurrences-modal-title" className={modalTitleClass}>
+                  Повторы
+                </h2>
+                <button
+                  type="button"
+                  className={btnModalGhostClass}
+                  onClick={() => closeRecurrencesModal()}
+                >
+                  Закрыть
+                </button>
+              </div>
+
+              {recurrencesModalError ? (
+                <p className={cx(modalErrorClass, "mt-3")}>
+                  {recurrencesModalError}
+                </p>
+              ) : null}
+
+              <div className="mt-4">
+                {recurrencesLoading && recurrenceTasks.length === 0 ? (
+                  <p className="text-sm text-slate-500">Загрузка…</p>
+                ) : recurrenceTasks.length === 0 ? (
+                  <p className="text-sm text-slate-500">Активных повторов нет</p>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {recurrenceTasks.map((task) => (
+                      <li
+                        key={task.id}
+                        className="rounded-xl border border-slate-200/70 bg-slate-50 px-3 py-2.5"
+                      >
+                        <div className="font-medium text-slate-900 break-words">
+                          {task.title}
+                        </div>
+                        <div className="mt-1.5 space-y-0.5 text-xs text-slate-500">
+                          <p>
+                            Следующий повтор:{" "}
+                            <span className="text-slate-700">
+                              {formatRecurrenceNextDate(task.recurrenceNextDate)}
+                            </span>
+                          </p>
+                          <p>
+                            Исполнитель:{" "}
+                            <span className="text-slate-700">
+                              {task.assignee?.login ?? "—"}
+                            </span>
+                          </p>
+                          <p>
+                            Постановщик:{" "}
+                            <span className="text-slate-700">
+                              {task.createdBy?.login ?? "—"}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="mt-2.5 flex flex-wrap items-end gap-2">
+                          <div className="min-w-[8rem] flex-1">
+                            <label
+                              htmlFor={`recurrence-interval-${task.id}`}
+                              className={fieldLabelClass}
+                            >
+                              Каждые N дней
+                            </label>
+                            <input
+                              id={`recurrence-interval-${task.id}`}
+                              type="number"
+                              min={1}
+                              className={cx(fieldInputClass, "mt-1")}
+                              value={recurrenceIntervalDrafts[task.id] ?? ""}
+                              onChange={(e) =>
+                                setRecurrenceIntervalDrafts((prev) => ({
+                                  ...prev,
+                                  [task.id]: e.target.value,
+                                }))
+                              }
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            className={btnPrimaryClass}
+                            disabled={
+                              savingRecurrenceId === task.id ||
+                              stoppingRecurrenceId === task.id
+                            }
+                            onClick={() =>
+                              void handleSaveRecurrenceInterval(task.id)
+                            }
+                          >
+                            {savingRecurrenceId === task.id ? "…" : "Сохранить"}
+                          </button>
+                        </div>
+                        <div className="mt-2">
+                          <button
+                            type="button"
+                            className={btnModalGhostClass}
+                            disabled={
+                              stoppingRecurrenceId === task.id ||
+                              savingRecurrenceId === task.id
+                            }
+                            onClick={() =>
+                              void handleStopRecurrence(task.id)
+                            }
+                          >
+                            {stoppingRecurrenceId === task.id
+                              ? "…"
+                              : "Остановить повтор"}
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )
+      : null}
+
+    {isUsersModalOpen
+      ? createPortal(
+          <div
+            className={cx(modalOverlayClass, modalOverlayMobileClass, "z-[103]")}
             role="dialog"
             aria-modal="true"
             aria-labelledby="users-modal-title"
             onClick={() => closeUsersModal()}
           >
             <div
-              className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-6 shadow-2xl"
+              className={cx(modalPanelClass, modalPanelMobileClass, "max-w-lg")}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-3">
-                <h2
-                  id="users-modal-title"
-                  className="text-xl font-semibold tracking-tight text-zinc-50"
-                >
+                <h2 id="users-modal-title" className={modalTitleClass}>
                   Пользователи
                 </h2>
                 <button
                   type="button"
-                  className={btnSecondaryClass}
+                  className={btnModalGhostClass}
                   onClick={() => closeUsersModal()}
                 >
                   Закрыть
                 </button>
               </div>
 
-              <div className="mt-5">
-                <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                  Список
+              {usersModalError ? (
+                <p className={cx(modalErrorClass, "mt-3")}>{usersModalError}</p>
+              ) : null}
+
+              <div className="mt-4 rounded-xl bg-slate-50 px-3 py-2.5">
+                <div className={modalSectionTitleClass}>Мой цвет</div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <UserColorSwatch
+                    user={{ id: currentUserId, color: myColorDraft }}
+                    className="size-4"
+                  />
+                  <input
+                    id="users-my-color"
+                    type="color"
+                    className="h-8 w-11 cursor-pointer rounded-lg border border-slate-200 bg-white"
+                    value={myColorDraft}
+                    onChange={(e) => setMyColorDraft(e.target.value.toUpperCase())}
+                  />
+                  <button
+                    type="button"
+                    className={btnPrimaryClass}
+                    disabled={isColorSaving}
+                    onClick={() => void handleSaveMyColor()}
+                  >
+                    {isColorSaving ? "…" : "Сохранить цвет"}
+                  </button>
                 </div>
+              </div>
+
+              <div className="mt-4">
+                <div className={modalSectionTitleClass}>Список</div>
                 {users.length === 0 ? (
-                  <p className="mt-2 text-sm text-zinc-500">Нет пользователей</p>
+                  <p className="mt-1.5 text-sm text-slate-500">Нет пользователей</p>
                 ) : (
-                  <ul className="mt-2 max-h-48 space-y-1.5 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-950/60 px-2 py-2">
+                  <ul className="mt-1.5 max-h-48 space-y-1 overflow-y-auto rounded-xl bg-slate-50 px-2 py-2">
                     {users.map((u) => (
                       <li
                         key={u.id}
-                        className="flex flex-wrap items-center justify-between gap-2 text-sm text-zinc-200"
+                        className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-700"
                       >
-                        <span className="min-w-0 break-all font-medium">
-                          {u.login}
+                        <span className="flex min-w-0 items-center gap-2">
+                          <UserColorSwatch user={u} />
+                          <span className="min-w-0 break-all font-medium text-slate-900">
+                            {u.login}
+                            {u.id === currentUserId ? (
+                              <span className="text-slate-500"> (вы)</span>
+                            ) : null}
+                          </span>
                         </span>
-                        <span
-                          className={cx(
-                            "shrink-0 rounded-full border px-2 py-0.5 text-xs tabular-nums",
-                            u.role === "admin"
-                              ? "border-amber-500/45 bg-amber-950/50 text-amber-200"
-                              : "border-zinc-600 bg-zinc-800 text-zinc-400",
-                          )}
-                        >
-                          {u.role === "admin" ? "admin" : "user"}
-                        </span>
+                        {isAdmin ? (
+                          <span
+                            className={cx(
+                              "shrink-0 rounded-full border px-2 py-0.5 text-xs tabular-nums",
+                              u.role === "admin"
+                                ? "border-amber-200 bg-amber-50 text-amber-800"
+                                : "border-slate-200 bg-white text-slate-600",
+                            )}
+                          >
+                            {u.role === "admin" ? "admin" : "user"}
+                          </span>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
                 )}
               </div>
 
+              {isAdmin ? (
               <form
                 onSubmit={(e) => void handleCreateUser(e)}
-                className="mt-6 space-y-4 border-t border-zinc-800 pt-6"
+                className="mt-5 space-y-3 border-t border-slate-100 pt-4"
               >
-                <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-                  Новый пользователь
-                </div>
-                {usersModalError ? (
-                  <p className="rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2 text-sm text-red-300">
-                    {usersModalError}
-                  </p>
-                ) : null}
+                <div className={modalSectionTitleClass}>Новый пользователь</div>
                 <div>
                   <label htmlFor="users-new-login" className={fieldLabelClass}>
                     Логин
@@ -2767,10 +3631,10 @@ export default function TasksClient({
                     <option value="admin">admin</option>
                   </select>
                 </div>
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className={modalFooterClass}>
                   <button
                     type="button"
-                    className={btnSecondaryClass}
+                    className={btnModalGhostClass}
                     onClick={() => closeUsersModal()}
                   >
                     Отмена
@@ -2784,6 +3648,7 @@ export default function TasksClient({
                   </button>
                 </div>
               </form>
+              ) : null}
             </div>
           </div>,
           document.body,
@@ -2793,24 +3658,21 @@ export default function TasksClient({
     {isCreateModalOpen
       ? createPortal(
           <div
-            className="fixed inset-0 z-[101] flex items-center justify-center bg-black/70 p-4"
+            className={cx(modalOverlayClass, modalOverlayMobileClass, "z-[101]")}
             role="dialog"
             aria-modal="true"
             aria-labelledby="create-task-modal-title"
           >
             <div
-              className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-6 shadow-2xl"
+              className={cx(modalPanelClass, modalPanelMobileClass, "max-w-2xl")}
               onClick={(e) => e.stopPropagation()}
             >
-              <h2
-                id="create-task-modal-title"
-                className="text-xl font-semibold tracking-tight text-zinc-50"
-              >
+              <h2 id="create-task-modal-title" className={modalTitleClass}>
                 Новая задача
               </h2>
               <form
                 onSubmit={handleCreateSubmit}
-                className="mt-4 space-y-4"
+                className="mt-3 space-y-3"
               >
                 <div>
                   <label
@@ -2836,14 +3698,13 @@ export default function TasksClient({
                   </label>
                   <textarea
                     id="modal-create-description"
-                    className={cx(fieldInputClass, "min-h-[88px] resize-y")}
+                    className={cx(fieldInputClass, "min-h-[72px] resize-y")}
                     value={description}
                     onChange={(event) => setDescription(event.target.value)}
                     onKeyDown={handleCreateDescriptionKeyDown}
-                    required
                   />
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label
                       htmlFor="modal-create-status"
@@ -2971,6 +3832,19 @@ export default function TasksClient({
                     </select>
                   </div>
                   <div className="sm:col-span-2">
+                    <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                      <input
+                        type="checkbox"
+                        className="shrink-0 rounded border-slate-300"
+                        checked={createIsPrivate}
+                        onChange={(event) =>
+                          setCreateIsPrivate(event.target.checked)
+                        }
+                      />
+                      Личная задача
+                    </label>
+                  </div>
+                  <div className="sm:col-span-2">
                     <label
                       htmlFor="modal-create-recurrence"
                       className={fieldLabelClass}
@@ -2992,10 +3866,10 @@ export default function TasksClient({
                     />
                   </div>
                 </div>
-                <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-800 pt-4">
+                <div className={modalFooterClass}>
                   <button
                     type="button"
-                    className={btnSecondaryClass}
+                    className={btnModalGhostClass}
                     onClick={() => closeCreateModal()}
                   >
                     Отмена
@@ -3018,35 +3892,57 @@ export default function TasksClient({
     {selectedTask
       ? createPortal(
           <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4"
+            className={cx(taskModalOverlayClass, taskModalOverlayMobileClass)}
+            style={{ opacity: isTaskModalEntered ? 1 : 0 }}
             role="dialog"
             aria-modal="true"
             aria-labelledby="task-modal-title"
+            onClick={() => closeTaskModal()}
           >
             <div
-              className={cx(
-                "max-h-[90vh] w-full overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-6 shadow-2xl",
-                isModalEditing ? "max-w-2xl" : "max-w-lg",
-                isTaskDueDatePast(selectedTask.dueDate) &&
-                  "border-amber-700/50 ring-1 ring-amber-500/30",
-              )}
+              className={cx(taskModalCardClass, taskModalCardMobileClass)}
+              style={{
+                opacity: isTaskModalEntered ? 1 : 0,
+                transform: isMobileViewport
+                  ? undefined
+                  : isTaskModalEntered
+                    ? "scale(1)"
+                    : "scale(0.96)",
+              }}
               onClick={(e) => e.stopPropagation()}
             >
+              <button
+                type="button"
+                className="absolute right-5 top-5 inline-flex size-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                aria-label="Закрыть"
+                onClick={() => closeTaskModal()}
+              >
+                <X className="size-5" strokeWidth={1.75} aria-hidden />
+              </button>
               {!isModalEditing ? (
                 <>
                   <h2
                     id="task-modal-title"
-                    className="max-w-full break-words text-xl font-semibold text-zinc-50 [overflow-wrap:anywhere]"
+                    className="max-w-[calc(100%-2.5rem)] break-words pr-8 text-xl font-semibold text-slate-900 [overflow-wrap:anywhere]"
                   >
                     {selectedTask.title}
                   </h2>
-                  <p className="mt-4 max-w-full whitespace-pre-wrap break-words text-sm leading-relaxed text-zinc-400 [overflow-wrap:anywhere]">
-                    {renderDescriptionWithLinks(selectedTask.description)}
-                  </p>
-                  <dl className="mt-6 space-y-3 text-sm text-zinc-300">
+                  {selectedTask.isPrivate ? (
+                    <p className="mt-2">
+                      <span className={privateTaskBadgeClass}>
+                        Личная задача
+                      </span>
+                    </p>
+                  ) : null}
+                  {isTaskOverdue(selectedTask) ? (
+                    <p className="mt-2 text-sm font-medium text-red-600">
+                      ⏳ Просрочено
+                    </p>
+                  ) : null}
+                  <dl className="mt-6 space-y-3 text-sm">
                     <div className="flex flex-wrap gap-x-2 gap-y-1">
-                      <dt className="text-zinc-500">Статус</dt>
-                      <dd className="font-medium text-zinc-100">
+                      <dt className="text-slate-500">Статус</dt>
+                      <dd className="font-medium text-slate-900">
                         {TASK_STATUSES.includes(
                           selectedTask.status as (typeof TASK_STATUSES)[number],
                         )
@@ -3057,7 +3953,7 @@ export default function TasksClient({
                       </dd>
                     </div>
                     <div className="flex flex-wrap gap-x-2 gap-y-1">
-                      <dt className="text-zinc-500">Приоритет</dt>
+                      <dt className="text-slate-500">Приоритет</dt>
                       <dd
                         className={cx(
                           "font-medium",
@@ -3070,22 +3966,23 @@ export default function TasksClient({
                       </dd>
                     </div>
                     <div className="flex flex-wrap gap-x-2 gap-y-1">
-                      <dt className="text-zinc-500">Объем</dt>
-                      <dd className="font-medium text-zinc-100">
+                      <dt className="text-slate-500">Объем</dt>
+                      <dd className="font-medium text-slate-900">
                         {typeof selectedTask.effort === "number"
                           ? selectedTask.effort
                           : "—"}
                       </dd>
                     </div>
-                    <div className="flex flex-wrap gap-x-2 gap-y-1">
-                      <dt className="text-zinc-500">Исполнитель</dt>
-                      <dd className="max-w-full break-words font-medium text-zinc-100 [overflow-wrap:anywhere]">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <dt className="text-slate-500">Исполнитель</dt>
+                      <dd className="flex max-w-full flex-wrap items-center gap-2 break-words font-medium text-slate-900 [overflow-wrap:anywhere]">
+                        <UserColorSwatch user={selectedTask.assignee} />
                         {selectedTask.assignee?.login ?? "—"}
                       </dd>
                     </div>
                     <div className="flex flex-wrap gap-x-2 gap-y-1">
-                      <dt className="text-zinc-500">Постановщик</dt>
-                      <dd className="max-w-full break-words font-medium text-zinc-100 [overflow-wrap:anywhere]">
+                      <dt className="text-slate-500">Постановщик</dt>
+                      <dd className="max-w-full break-words font-medium text-slate-900 [overflow-wrap:anywhere]">
                         {selectedTask.createdBy?.login ?? "—"}
                       </dd>
                     </div>
@@ -3093,45 +3990,54 @@ export default function TasksClient({
                     typeof selectedTask.recurrenceIntervalDays === "number" &&
                     selectedTask.recurrenceIntervalDays > 0 ? (
                       <div className="flex flex-wrap gap-x-2 gap-y-1">
-                        <dt className="text-zinc-500">Повторение</dt>
-                        <dd className="font-medium text-zinc-100">
+                        <dt className="text-slate-500">Повторение</dt>
+                        <dd className="font-medium text-slate-900">
                           Повторяется каждые{" "}
                           {selectedTask.recurrenceIntervalDays} дней
                         </dd>
                       </div>
                     ) : null}
                     <div className="flex flex-wrap gap-x-2 gap-y-1">
-                      <dt className="text-zinc-500">Дедлайн</dt>
+                      <dt className="text-slate-500">Дедлайн</dt>
                       <dd
                         className={cx(
                           "font-medium",
-                          isTaskDueDatePast(selectedTask.dueDate)
-                            ? "text-amber-400"
-                            : "text-zinc-100",
+                          isTaskOverdue(selectedTask)
+                            ? "text-red-600"
+                            : "text-slate-900",
                         )}
                       >
                         {formatTaskDueDate(selectedTask.dueDate) ?? "—"}
+                        {isTaskOverdue(selectedTask) ? " ⏳" : ""}
                       </dd>
                     </div>
                     {selectedTask.eventAt ? (
                       <div className="flex flex-wrap gap-x-2 gap-y-1">
-                        <dt className="text-zinc-500">Событие</dt>
-                        <dd className="font-medium text-sky-300">
+                        <dt className="text-slate-500">Событие</dt>
+                        <dd className="font-medium text-sky-700">
                           {formatTaskEventAt(selectedTask.eventAt) ?? "—"}
                         </dd>
                       </div>
                     ) : null}
+                    <div>
+                      <dt className="text-slate-500">Описание</dt>
+                      <dd className="mt-1 max-w-full whitespace-pre-wrap break-words font-medium leading-relaxed text-slate-900 [overflow-wrap:anywhere]">
+                        {selectedTask.description?.trim()
+                          ? renderDescriptionWithLinks(selectedTask.description)
+                          : "—"}
+                      </dd>
+                    </div>
                   </dl>
                 </>
               ) : (
                 <>
                   <h2
                     id="task-modal-title"
-                    className="max-w-full break-words text-xl font-semibold text-zinc-50 [overflow-wrap:anywhere]"
+                    className="max-w-[calc(100%-2.5rem)] break-words pr-8 text-xl font-semibold text-slate-900 [overflow-wrap:anywhere]"
                   >
                     Редактирование
                   </h2>
-                  <div className="mt-4 space-y-4">
+                  <div className="mt-3 space-y-3">
                     <div>
                       <label
                         htmlFor="modal-edit-title"
@@ -3155,12 +4061,12 @@ export default function TasksClient({
                       </label>
                       <textarea
                         id="modal-edit-description"
-                        className={cx(fieldInputClass, "min-h-[88px] resize-y")}
+                        className={cx(fieldInputClass, "min-h-[72px] resize-y")}
                         value={editDescription}
                         onChange={(e) => setEditDescription(e.target.value)}
                       />
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-3 sm:grid-cols-2">
                       <div>
                         <label
                           htmlFor="modal-edit-status"
@@ -3280,6 +4186,23 @@ export default function TasksClient({
                           ))}
                         </select>
                       </div>
+                      {selectedTask &&
+                      (isAdmin ||
+                        taskCreatorId(selectedTask) === currentUserId) ? (
+                        <div className="sm:col-span-2">
+                          <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                            <input
+                              type="checkbox"
+                              className="shrink-0 rounded border-slate-300"
+                              checked={editIsPrivate}
+                              onChange={(event) =>
+                                setEditIsPrivate(event.target.checked)
+                              }
+                            />
+                            Личная задача
+                          </label>
+                        </div>
+                      ) : null}
                       <div className="sm:col-span-2">
                         <label
                           htmlFor="modal-edit-recurrence"
@@ -3315,7 +4238,7 @@ export default function TasksClient({
                 onSubmit={() => void handleSubmitTaskComment()}
               />
               {!isModalEditing ? (
-                <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 pt-4">
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5">
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -3329,7 +4252,7 @@ export default function TasksClient({
                     {selectedTask.recurrenceActive ? (
                       <button
                         type="button"
-                        className={btnSecondaryClass}
+                        className={btnModalGhostClass}
                         onClick={() => void handleStopRecurrence()}
                       >
                         Остановить повторение
@@ -3337,25 +4260,25 @@ export default function TasksClient({
                     ) : null}
                     <button
                       type="button"
-                      className={btnSecondaryClass}
+                      className={btnModalGhostClass}
                       onClick={() => beginModalEdit()}
                     >
                       Редактировать
                     </button>
                     <button
                       type="button"
-                      className={btnSecondaryClass}
-                      onClick={() => setSelectedTaskId(null)}
+                      className={btnModalGhostClass}
+                      onClick={() => closeTaskModal()}
                     >
                       Закрыть
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="mt-8 flex flex-wrap justify-end gap-2 border-t border-zinc-800 pt-4">
+                <div className={modalFooterClass}>
                   <button
                     type="button"
-                    className={btnSecondaryClass}
+                    className={btnModalGhostClass}
                     onClick={() => cancelModalEdit()}
                   >
                     Отмена
@@ -3374,15 +4297,127 @@ export default function TasksClient({
           document.body,
         )
       : null}
-      <button
-        type="button"
-        className="fixed bottom-4 right-3 z-[84] flex size-14 items-center justify-center rounded-full bg-amber-500 text-2xl font-light leading-none text-zinc-950 shadow-lg shadow-black/50 transition hover:bg-amber-400 md:hidden"
-        aria-label="Создать задачу"
-        onClick={() => openCreateModal()}
-      >
-        +
-      </button>
-      <TasksChatPanel />
+
+    {mobileStatusMenuTaskId && isMobileViewport
+      ? createPortal(
+          <div
+            className={mobileStatusSheetRootClass}
+            role="presentation"
+            onClick={() => closeMobileStatusSheet()}
+          >
+            <div
+              className={mobileStatusSheetPanelClass}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="mobile-status-sheet-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2
+                id="mobile-status-sheet-title"
+                className={mobileStatusSheetTitleClass}
+              >
+                Изменить статус
+              </h2>
+              <div className="mt-4 flex flex-1 flex-col gap-2 overflow-y-auto">
+                {TASK_STATUSES.map((status) => {
+                  const sheetTask = tasks.find(
+                    (t) => t.id === mobileStatusMenuTaskId,
+                  );
+                  return (
+                    <button
+                      key={status}
+                      type="button"
+                      className={mobileStatusSheetOptionClass}
+                      disabled={sheetTask?.status === status}
+                      onClick={() => {
+                        const taskId = mobileStatusMenuTaskId;
+                        closeMobileStatusSheet();
+                        void handleStatusChange(taskId, status);
+                      }}
+                    >
+                      {COLUMN_LABELS[status]}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  className={mobileStatusSheetCancelClass}
+                  onClick={() => closeMobileStatusSheet()}
+                >
+                  Отмена
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )
+      : null}
+
+    {isMobileViewport
+      ? createPortal(
+          <nav className={mobileBottomBarClass} aria-label="Основная навигация">
+            <button
+              type="button"
+              className={cx(
+                mobileBottomBarBtnClass,
+                tasksViewTab === "board" &&
+                  !isChatOpen &&
+                  !isStatsExpanded &&
+                  mobileBottomBarBtnActiveClass,
+              )}
+              aria-current={
+                tasksViewTab === "board" && !isChatOpen ? "page" : undefined
+              }
+              onClick={() => {
+                setTasksViewTab("board");
+                setIsStatsExpanded(false);
+                setIsChatOpen(false);
+              }}
+            >
+              <LayoutGrid className="size-5" strokeWidth={1.75} aria-hidden />
+              Доска
+            </button>
+            <button
+              type="button"
+              className={cx(
+                mobileBottomBarBtnClass,
+                tasksViewTab === "calendar" &&
+                  !isChatOpen &&
+                  mobileBottomBarBtnActiveClass,
+              )}
+              aria-current={
+                tasksViewTab === "calendar" && !isChatOpen ? "page" : undefined
+              }
+              onClick={() => {
+                setTasksViewTab("calendar");
+                setIsStatsExpanded(false);
+                setIsChatOpen(false);
+              }}
+            >
+              <Calendar className="size-5" strokeWidth={1.75} aria-hidden />
+              Календарь
+            </button>
+            <button
+              type="button"
+              className={cx(
+                mobileBottomBarBtnClass,
+                isChatOpen && mobileBottomBarBtnActiveClass,
+              )}
+              aria-expanded={isChatOpen}
+              onClick={() => setIsChatOpen(true)}
+            >
+              <MessageCircle className="size-5" strokeWidth={1.75} aria-hidden />
+              Чат
+            </button>
+          </nav>,
+          document.body,
+        )
+      : null}
+
+      <TasksChatPanel
+        mobileOpen={isChatOpen}
+        onMobileOpenChange={setIsChatOpen}
+      />
     </>
   );
 }

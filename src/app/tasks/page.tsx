@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { verifySessionToken } from "@/lib/session";
 import { taskListInclude } from "@/lib/task-list";
+import { withTaskVisibility } from "@/lib/task-private";
 import {
   normalizeToUtcMondayKey,
   utcMondayKeyContaining,
@@ -31,15 +32,15 @@ export default async function TasksPage({
   const bounds = weekStartBoundsUtc(weekMondayKey);
 
   const tasks = await prisma.task.findMany({
-    where: {
+    where: withTaskVisibility(session.userId, {
       OR: [
         { status: "backlog" },
         {
-          status: { in: ["todo", "in_progress", "done"] },
+          status: { in: ["week", "todo", "in_progress", "done"] },
           weekStart: { gte: bounds.gte, lt: bounds.lt },
         },
       ],
-    },
+    }),
     orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
     include: taskListInclude,
   });
@@ -52,18 +53,19 @@ export default async function TasksPage({
     dbUser?.telegramChatId != null && dbUser.telegramChatId !== "";
 
   return (
-    <>
-      <main className="mx-auto w-full max-w-3xl p-6">
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-zinc-50">Tasks</h1>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-zinc-600 bg-zinc-950/90 px-3 py-1.5 text-xs text-zinc-400 shadow-inner">
+    <div className="flex min-h-screen flex-col bg-[#eef2f7]">
+      <header className="flex shrink-0 border-b border-slate-200/70 bg-white">
+        <div className="mx-auto flex w-full max-w-[1680px] flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
+          <h1 className="text-lg font-semibold text-slate-900">Tasks</h1>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-500">
             <span className="shrink-0">Вы вошли как:</span>
-            <span className="min-w-0 truncate font-semibold text-amber-400/95">
+            <span className="min-w-0 truncate font-semibold text-slate-900">
               {session.login}
             </span>
-          </span>
-          <LogoutButton />
+            </span>
+            <LogoutButton />
+          </div>
         </div>
       </header>
       <TasksClient
@@ -73,8 +75,7 @@ export default async function TasksPage({
         telegramConnected={telegramConnected}
         isAdmin={session.role === "admin"}
       />
-      </main>
-    </>
+    </div>
   );
 }
 

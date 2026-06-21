@@ -1,7 +1,7 @@
 /** Shared include + task shape for list/detail (matches Prisma Task + assignee). */
 export const taskListInclude = {
-  assignee: { select: { id: true, login: true } },
-  createdBy: { select: { id: true, login: true } },
+  assignee: { select: { id: true, login: true, color: true } },
+  createdBy: { select: { id: true, login: true, color: true } },
   _count: {
     select: { comments: true },
   },
@@ -13,6 +13,7 @@ export type TaskListItem = {
   description: string;
   status: string;
   sortOrder: number;
+  isPrivate: boolean;
   priority: number;
   effort: number;
   dueDate: Date | null;
@@ -23,8 +24,8 @@ export type TaskListItem = {
   userId: string;
   createdById: string | null;
   assigneeId: string | null;
-  assignee: { id: string; login: string } | null;
-  createdBy: { id: string; login: string } | null;
+  assignee: { id: string; login: string; color?: string | null } | null;
+  createdBy: { id: string; login: string; color?: string | null } | null;
   recurrenceType?: string | null;
   recurrenceIntervalDays?: number | null;
   recurrenceActive?: boolean;

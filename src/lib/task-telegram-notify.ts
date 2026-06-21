@@ -46,6 +46,7 @@ export async function notifyTaskCreatedTelegram(params: {
   creatorId: string;
   title: string;
   description: string;
+  isPrivate?: boolean;
 }): Promise<void> {
   const desc = params.description.trim();
   let assigneeText = `🆕 Вам назначена новая задача:\n${params.title}`;
@@ -58,7 +59,9 @@ export async function notifyTaskCreatedTelegram(params: {
   }
 
   const sends: { userId: string; text: string }[] = [];
-  if (params.assigneeId && params.assigneeId === params.creatorId) {
+  if (params.isPrivate) {
+    sends.push({ userId: params.creatorId, text: creatorText });
+  } else if (params.assigneeId && params.assigneeId === params.creatorId) {
     sends.push({ userId: params.assigneeId, text: assigneeText });
   } else {
     if (params.assigneeId) {
@@ -82,6 +85,7 @@ export async function notifyTaskCommentTelegram(params: {
       userId: true,
       createdById: true,
       assigneeId: true,
+      isPrivate: true,
       assignee: { select: { id: true } },
       createdBy: { select: { id: true } },
     },
@@ -89,9 +93,9 @@ export async function notifyTaskCommentTelegram(params: {
   if (!task) return;
 
   const creatorId = creatorUserId(task);
-  const recipientIds = [task.assigneeId, creatorId].filter(
-    (id): id is string => Boolean(id),
-  );
+  const recipientIds = task.isPrivate
+    ? [creatorId]
+    : [task.assigneeId, creatorId].filter((id): id is string => Boolean(id));
   const uniqueRecipients = [...new Set(recipientIds)];
   const text = `💬 Новый комментарий в задаче:\n${task.title}\n\n${params.commentText}`;
   await sendTelegramToUsers(
@@ -131,12 +135,15 @@ export async function notifyTaskOverdueTelegram(params: {
   dueDate: Date;
   assigneeId: string | null;
   creatorId: string;
+  isPrivate?: boolean;
 }): Promise<{ telegramRecipients: number }> {
   const text = `⏰ Просрочена задача:\n${params.title}\n\nСрок был: ${formatOverdueDueDate(params.dueDate)}`;
 
-  const recipientIds = [
-    ...new Set([params.assigneeId, params.creatorId].filter(Boolean)),
-  ] as string[];
+  const recipientIds = params.isPrivate
+    ? [params.creatorId]
+    : ([
+        ...new Set([params.assigneeId, params.creatorId].filter(Boolean)),
+      ] as string[]);
 
   if (recipientIds.length === 0 || !telegramBot) {
     return { telegramRecipients: 0 };
@@ -171,6 +178,7 @@ export async function notifyTaskDoneTelegram(params: {
       userId: true,
       createdById: true,
       assigneeId: true,
+      isPrivate: true,
       assignee: { select: { id: true } },
       createdBy: { select: { id: true } },
     },
@@ -178,9 +186,9 @@ export async function notifyTaskDoneTelegram(params: {
   if (!task) return;
 
   const creatorId = creatorUserId(task);
-  const recipientIds = [task.assigneeId, creatorId].filter(
-    (id): id is string => Boolean(id),
-  );
+  const recipientIds = task.isPrivate
+    ? [creatorId]
+    : [task.assigneeId, creatorId].filter((id): id is string => Boolean(id));
   const uniqueRecipients = [...new Set(recipientIds)];
   const text = `✅ Задача закрыта:\n${task.title}`;
   await sendTelegramToUsers(

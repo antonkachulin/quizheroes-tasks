@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
+import { canUserAccessTask } from "@/lib/task-private";
 import { creatorUserId, notifyTaskCommentTelegram } from "@/lib/task-telegram-notify";
 import { verifySessionToken } from "@/lib/session";
 
@@ -24,10 +25,18 @@ export async function GET(
   const { id: taskId } = await params;
   const task = await prisma.task.findFirst({
     where: { id: taskId },
-    select: { id: true },
+    select: {
+      id: true,
+      userId: true,
+      createdById: true,
+      isPrivate: true,
+    },
   });
   if (!task) {
     return NextResponse.json({ error: "Task not found" }, { status: 404 });
+  }
+  if (!canUserAccessTask(task, userId)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const comments = await prisma.taskComment.findMany({
@@ -63,10 +72,14 @@ export async function POST(
       assigneeId: true,
       createdById: true,
       userId: true,
+      isPrivate: true,
     },
   });
   if (!task) {
     return NextResponse.json({ error: "Task not found" }, { status: 404 });
+  }
+  if (!canUserAccessTask(task, userId)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   let body: { text?: unknown };

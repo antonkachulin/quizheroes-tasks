@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
+import { withTaskVisibility } from "@/lib/task-private";
 import { taskListInclude } from "@/lib/task-list";
 import { verifySessionToken } from "@/lib/session";
 import { nextSortOrderForStatus } from "@/lib/task-sort-order";
@@ -13,7 +14,7 @@ import {
   weekStartBoundsUtc,
 } from "@/lib/week";
 
-const ALLOWED_STATUSES = ["todo", "in_progress", "done", "backlog"] as const;
+const ALLOWED_STATUSES = ["todo", "in_progress", "done", "backlog", "week"] as const;
 const ALLOWED_EFFORTS = [1, 2, 3, 5, 8, 13] as const;
 
 type CreateTaskBody = {
@@ -27,6 +28,7 @@ type CreateTaskBody = {
   assigneeId?: string | null;
   weekStart?: string;
   recurrenceIntervalDays?: number | null;
+  isPrivate?: boolean;
 };
 function isAllowedStatus(status: string): boolean {
   return (ALLOWED_STATUSES as readonly string[]).includes(status);
@@ -55,15 +57,15 @@ export async function GET(request: Request) {
   const bounds = weekStartBoundsUtc(weekKey);
 
   const tasks = await prisma.task.findMany({
-    where: {
+    where: withTaskVisibility(userId, {
       OR: [
         { status: "backlog" },
         {
-          status: { in: ["todo", "in_progress", "done"] },
+          status: { in: ["week", "todo", "in_progress", "done"] },
           weekStart: { gte: bounds.gte, lt: bounds.lt },
         },
       ],
-    },
+    }),
     orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
     include: taskListInclude,
   });
@@ -83,16 +85,13 @@ export async function POST(request: Request) {
   }
 
   const title = body.title?.trim();
-  const description = body.description?.trim();
+  const description = body.description?.trim() ?? "";
   const status = body.status ?? "todo";
   const priority = body.priority ?? 3;
   const effort = body.effort ?? 3;
 
-  if (!title || !description) {
-    return NextResponse.json(
-      { error: "title and description are required" },
-      { status: 400 },
-    );
+  if (!title) {
+    return NextResponse.json({ error: "title is required" }, { status: 400 });
   }
 
   if (!isAllowedStatus(status)) {
@@ -188,6 +187,7 @@ export async function POST(request: Request) {
 
   try {
     const sortOrder = await nextSortOrderForStatus(status);
+    const isPrivate = body.isPrivate === true;
 
     const task = await prisma.task.create({
       data: {
@@ -195,6 +195,7 @@ export async function POST(request: Request) {
         description,
         status,
         sortOrder,
+        isPrivate,
         priority,
         effort,
         dueDate,
@@ -216,6 +217,7 @@ export async function POST(request: Request) {
         creatorId: userId,
         title,
         description,
+        isPrivate,
       });
     } catch {
       /* notification optional */

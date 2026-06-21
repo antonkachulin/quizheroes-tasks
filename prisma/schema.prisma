@@ -17,6 +17,7 @@ model User {
   login            String        @unique
   password         String
   role             String        @default("user")
+  color            String?
   telegramChatId   String?
   telegramLinkCode String?
   tasks            Task[]        @relation("TaskOwner")
@@ -42,6 +43,7 @@ model Task {
   description       String
   status            String    @default("todo")
   sortOrder         Int       @default(0)
+  isPrivate         Boolean   @default(false)
   priority          Int
   effort            Int
   dueDate           DateTime?
