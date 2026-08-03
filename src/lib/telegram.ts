@@ -16,6 +16,9 @@ const POLLING_HANG_MS = 2 * 60_000;
 const RESTART_DELAY_MS = 3_000;
 const ERROR_RETRY_DELAY_MS = 5_000;
 
+/** Yellow warning when last successful long poll is older than this. */
+const POLLING_STALE_MS = POLLING_HANG_MS;
+
 type PollingControl = {
   /** Last time we considered polling healthy (start/restart or successful getUpdates). */
   lastSuccessfulPollAt: number;
@@ -241,6 +244,118 @@ function parseTaskCommandPayload(payload: string): {
   };
 }
 
+function formatUptime(uptimeSeconds: number): string {
+  const total = Math.max(0, Math.floor(uptimeSeconds));
+  const days = Math.floor(total / 86_400);
+  const hours = Math.floor((total % 86_400) / 3_600);
+  const minutes = Math.floor((total % 3_600) / 60);
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days}д`);
+  if (days > 0 || hours > 0) parts.push(`${hours}ч`);
+  parts.push(`${minutes}м`);
+  return parts.join(" ");
+}
+
+function formatAgo(elapsedMs: number): string {
+  const sec = Math.max(0, Math.floor(elapsedMs / 1000));
+  if (sec < 60) return `${sec} сек назад`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} мин назад`;
+  const hours = Math.floor(min / 60);
+  if (hours < 48) return `${hours} ч назад`;
+  const days = Math.floor(hours / 24);
+  return `${days} д назад`;
+}
+
+function formatCheckTime(date: Date): string {
+  return date.toLocaleString("ru-RU", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function resolveAppVersion(): string {
+  const fromEnv = process.env.APP_VERSION?.trim();
+  if (fromEnv) return fromEnv;
+  return "не указана";
+}
+
+async function checkPostgresHealthy(): Promise<boolean> {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function buildHealthMessage(
+  bot: TelegramBot,
+  postgresOk: boolean,
+): string {
+  const control = getPollingControl();
+  syncSuccessfulPollAt(bot, control);
+
+  const pollingActive = bot.isPolling();
+  const agoMs = Date.now() - control.lastSuccessfulPollAt;
+  const pollingStale = agoMs >= POLLING_STALE_MS;
+  const rssMb = Math.round(process.memoryUsage().rss / (1024 * 1024));
+
+  const lines = [
+    "🟢 QuizHeroes Tasks",
+    "",
+    "🟢 Приложение: работает",
+    postgresOk ? "🟢 PostgreSQL: OK" : "🔴 PostgreSQL: ошибка",
+    pollingActive
+      ? "🟢 Telegram polling: активен"
+      : "🔴 Telegram polling: остановлен",
+    "",
+    `⏱ Uptime: ${formatUptime(process.uptime())}`,
+    `${pollingStale ? "🟡" : "📨"} Последний polling: ${formatAgo(agoMs)}`,
+    `💾 RAM процесса: ${rssMb} MB`,
+    `📦 Версия: ${resolveAppVersion()}`,
+  ];
+
+  if (control.lastError) {
+    lines.push(`⚠️ Последняя ошибка polling: ${control.lastError}`);
+  }
+
+  lines.push("", `Время проверки: ${formatCheckTime(new Date())}`);
+  return lines.join("\n");
+}
+
+async function handleHealthCommand(
+  bot: TelegramBot,
+  chatId: number,
+): Promise<void> {
+  let linkedUser: { id: string } | null = null;
+  let userLookupFailed = false;
+
+  try {
+    linkedUser = await prisma.user.findFirst({
+      where: { telegramChatId: String(chatId) },
+      select: { id: true },
+    });
+  } catch {
+    userLookupFailed = true;
+  }
+
+  if (!userLookupFailed && !linkedUser) {
+    void bot.sendMessage(chatId, TASK_COMMAND_NOT_LINKED);
+    return;
+  }
+
+  const postgresOk = userLookupFailed
+    ? false
+    : await checkPostgresHealthy();
+
+  void bot.sendMessage(chatId, buildHealthMessage(bot, postgresOk));
+}
+
 async function handleTaskCommand(
   bot: TelegramBot,
   chatId: number,
@@ -360,6 +475,9 @@ function getOrCreateTelegramBot(): TelegramBot | null {
     bot.onText(/^\/task(?:@\S+)?(?:\s+(.+))?$/, (msg, match) => {
       const payload = match?.[1]?.trim() ?? "";
       void handleTaskCommand(bot, msg.chat.id, payload);
+    });
+    bot.onText(/^\/health(?:@\S+)?$/, (msg) => {
+      void handleHealthCommand(bot, msg.chat.id);
     });
 
     attachPollingLifecycleHandlers(bot, control);
