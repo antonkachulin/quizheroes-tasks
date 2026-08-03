@@ -18,6 +18,8 @@ import { QUIZHEROES_LOGO_SRC } from "@/components/quizheroes-logo";
 import {
   BarChart3,
   Calendar,
+  Contact,
+  Folder,
   LayoutGrid,
   Menu,
   MessageCircle,
@@ -29,6 +31,8 @@ import {
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ClientsPanel from "./clients-panel";
+import ProjectsPanel from "./projects-panel";
 
 const TASK_STATUSES = ["backlog", "week", "todo", "in_progress", "done"] as const;
 
@@ -1065,14 +1069,24 @@ export default function TasksClient({
     {},
   );
   const [isCarryingSubmitting, setIsCarryingSubmitting] = useState(false);
-  const [tasksViewTab, setTasksViewTab] = useState<"board" | "calendar">(
-    "board",
-  );
+  const [tasksViewTab, setTasksViewTab] = useState<
+    "board" | "calendar" | "clients" | "projects"
+  >("board");
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const n = new Date();
     return { year: n.getFullYear(), month: n.getMonth() };
   });
+  const [showClientBirthdays, setShowClientBirthdays] = useState(false);
+  const [clientBirthdayEvents, setClientBirthdayEvents] = useState<
+    Array<{
+      id: string;
+      clientId: string;
+      label: string;
+      date: string;
+      birthDay: number;
+    }>
+  >([]);
   const [assigneeScope, setAssigneeScope] = useState<"all" | "mine">("all");
   const [isTelegramModalOpen, setIsTelegramModalOpen] = useState(false);
   const [telegramModalCode, setTelegramModalCode] = useState("");
@@ -1446,6 +1460,71 @@ export default function TasksClient({
       ),
     [calendarMonth.year, calendarMonth.month],
   );
+
+  useEffect(() => {
+    if (tasksViewTab === "calendar") {
+      setShowClientBirthdays(false);
+    }
+  }, [tasksViewTab]);
+
+  useEffect(() => {
+    if (tasksViewTab !== "calendar" || !showClientBirthdays) {
+      setClientBirthdayEvents([]);
+      return;
+    }
+
+    let cancelled = false;
+    const month = calendarMonth.month + 1;
+    const year = calendarMonth.year;
+
+    void (async () => {
+      try {
+        const response = await fetch(
+          `/api/clients/birthdays?year=${encodeURIComponent(String(year))}&month=${encodeURIComponent(String(month))}`,
+        );
+        if (!response.ok) {
+          if (!cancelled) setClientBirthdayEvents([]);
+          return;
+        }
+        const data = (await response.json()) as {
+          events?: Array<{
+            id: string;
+            clientId: string;
+            label: string;
+            date: string;
+            birthDay: number;
+          }>;
+        };
+        if (!cancelled) setClientBirthdayEvents(data.events ?? []);
+      } catch {
+        if (!cancelled) setClientBirthdayEvents([]);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    tasksViewTab,
+    showClientBirthdays,
+    calendarMonth.year,
+    calendarMonth.month,
+  ]);
+
+  const calendarBirthdaysByDayKey = useMemo(() => {
+    const map = new Map<string, typeof clientBirthdayEvents>();
+    if (!showClientBirthdays) return map;
+    for (const event of clientBirthdayEvents) {
+      const key = event.date;
+      const cur = map.get(key);
+      if (cur) cur.push(event);
+      else map.set(key, [event]);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.birthDay - b.birthDay || a.label.localeCompare(b.label, "ru"));
+    }
+    return map;
+  }, [clientBirthdayEvents, showClientBirthdays]);
 
   const taskStats = useMemo(() => {
     const teamTasks = tasks.filter((t) => !t.isPrivate);
@@ -2605,17 +2684,44 @@ export default function TasksClient({
             <Repeat2 className="size-5" strokeWidth={1.75} aria-hidden />
           </SidebarNavButton>
           <SidebarNavButton
+            label="Проекты"
+            active={tasksViewTab === "projects"}
+            onClick={() => {
+              setTasksViewTab("projects");
+              setIsStatsExpanded(false);
+            }}
+          >
+            <Folder className="size-5" strokeWidth={1.75} aria-hidden />
+          </SidebarNavButton>
+          <SidebarNavButton
             label="Пользователи"
             active={isUsersModalOpen}
             onClick={() => openUsersModal()}
           >
             <Users className="size-5" strokeWidth={1.75} aria-hidden />
           </SidebarNavButton>
+          {isAdmin ? (
+            <SidebarNavButton
+              label="Клиенты"
+              active={tasksViewTab === "clients"}
+              onClick={() => {
+                setTasksViewTab("clients");
+                setIsStatsExpanded(false);
+              }}
+            >
+              <Contact className="size-5" strokeWidth={1.75} aria-hidden />
+            </SidebarNavButton>
+          ) : null}
           <SidebarNavButton
             label="Статистика"
-            active={isStatsExpanded}
+            active={isStatsExpanded && tasksViewTab !== "clients" && tasksViewTab !== "projects"}
             ariaExpanded={isStatsExpanded}
-            onClick={() => setIsStatsExpanded((prev) => !prev)}
+            onClick={() => {
+              if (tasksViewTab === "clients" || tasksViewTab === "projects") {
+                setTasksViewTab("board");
+              }
+              setIsStatsExpanded((prev) => !prev);
+            }}
           >
             <BarChart3 className="size-5" strokeWidth={1.75} aria-hidden />
           </SidebarNavButton>
@@ -2709,6 +2815,69 @@ export default function TasksClient({
 
       <div className="min-w-0 flex-1 px-4 py-1.5 pb-[92px] md:py-3 md:pb-3 md:pl-6 md:pr-8">
       <div className="w-full space-y-1.5 md:space-y-2">
+      {tasksViewTab === "clients" && isAdmin ? (
+        <>
+          <div className="overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-sm md:hidden">
+            <div className="flex items-center gap-2 px-3 py-2">
+              <button
+                type="button"
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-100"
+                aria-label="Меню"
+                onClick={() => setIsMobileNavOpen(true)}
+              >
+                <Menu className="size-5" strokeWidth={1.75} aria-hidden />
+              </button>
+              <Image
+                src={QUIZHEROES_LOGO_SRC}
+                alt=""
+                width={512}
+                height={160}
+                className="h-5 max-h-[22px] w-auto"
+                aria-hidden
+              />
+              <h2 className="min-w-0 truncate text-base font-semibold tracking-tight text-slate-900">
+                Клиенты
+              </h2>
+            </div>
+          </div>
+          <ClientsPanel />
+        </>
+      ) : tasksViewTab === "projects" ? (
+        <>
+          <div className="overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-sm md:hidden">
+            <div className="flex items-center gap-2 px-3 py-2">
+              <button
+                type="button"
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-100"
+                aria-label="Меню"
+                onClick={() => setIsMobileNavOpen(true)}
+              >
+                <Menu className="size-5" strokeWidth={1.75} aria-hidden />
+              </button>
+              <Image
+                src={QUIZHEROES_LOGO_SRC}
+                alt=""
+                width={512}
+                height={160}
+                className="h-5 max-h-[22px] w-auto"
+                aria-hidden
+              />
+              <h2 className="min-w-0 truncate text-base font-semibold tracking-tight text-slate-900">
+                Проекты
+              </h2>
+            </div>
+          </div>
+          <ProjectsPanel
+            isAdmin={isAdmin}
+            onOpenBoard={() => {
+              setTasksViewTab("board");
+              setIsStatsExpanded(false);
+              router.refresh();
+            }}
+          />
+        </>
+      ) : (
+      <>
       <div className="overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-sm">
         <div className="flex flex-col gap-1.5 px-3 py-2 sm:px-3.5 md:flex-row md:flex-wrap md:items-center md:gap-x-3 md:gap-y-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -3036,6 +3205,24 @@ export default function TasksClient({
               >
                 Только мои задачи
               </button>
+              {tasksViewTab === "calendar" ? (
+                <label
+                  className={cx(
+                    "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition",
+                    showClientBirthdays
+                      ? tabToggleActiveClass
+                      : tabToggleInactiveClass,
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    className="size-3 rounded border-slate-300 text-slate-900 focus:ring-slate-900/20"
+                    checked={showClientBirthdays}
+                    onChange={(e) => setShowClientBirthdays(e.target.checked)}
+                  />
+                  Дни рождения клиентов
+                </label>
+              ) : null}
             </div>
           </div>
         </div>
@@ -3089,6 +3276,8 @@ export default function TasksClient({
             {calendarMonthGrid.map((cellDate, cellIndex) => {
               const dayKey = localDayKeyFromDate(cellDate);
               const dayTasks = calendarTasksByDayKey.get(dayKey) ?? [];
+              const dayBirthdays =
+                calendarBirthdaysByDayKey.get(dayKey) ?? [];
               const inCurrentMonth =
                 cellDate.getMonth() === calendarMonth.month &&
                 cellDate.getFullYear() === calendarMonth.year;
@@ -3109,6 +3298,17 @@ export default function TasksClient({
                     {cellDate.getDate()}
                   </div>
                   <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+                    {dayBirthdays.map((event) => (
+                      <div
+                        key={`bday-${event.id}`}
+                        className="w-full rounded border border-rose-200/80 bg-rose-50 px-1 py-0.5 text-left text-[11px] leading-snug text-rose-800"
+                        title="День рождения клиента"
+                      >
+                        <span className="line-clamp-2 font-medium [overflow-wrap:anywhere]">
+                          {event.label}
+                        </span>
+                      </div>
+                    ))}
                     {dayTasks.map((task) => (
                       <button
                         key={task.id}
@@ -3152,6 +3352,8 @@ export default function TasksClient({
             )}
           </div>
         </>
+      )}
+      </>
       )}
       </div>
       </div>
@@ -3235,6 +3437,21 @@ export default function TasksClient({
                   type="button"
                   className={cx(
                     mobileNavItemClass,
+                    tasksViewTab === "projects" && mobileNavItemActiveClass,
+                  )}
+                  onClick={() => {
+                    setTasksViewTab("projects");
+                    setIsStatsExpanded(false);
+                    closeMobileNav();
+                  }}
+                >
+                  <Folder className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
+                  Проекты
+                </button>
+                <button
+                  type="button"
+                  className={cx(
+                    mobileNavItemClass,
                     isUsersModalOpen && mobileNavItemActiveClass,
                   )}
                   onClick={() => {
@@ -3245,13 +3462,39 @@ export default function TasksClient({
                   <Users className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
                   Пользователи
                 </button>
+                {isAdmin ? (
+                  <button
+                    type="button"
+                    className={cx(
+                      mobileNavItemClass,
+                      tasksViewTab === "clients" && mobileNavItemActiveClass,
+                    )}
+                    onClick={() => {
+                      setTasksViewTab("clients");
+                      setIsStatsExpanded(false);
+                      closeMobileNav();
+                    }}
+                  >
+                    <Contact className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
+                    Клиенты
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className={cx(
                     mobileNavItemClass,
-                    isStatsExpanded && mobileNavItemActiveClass,
+                    isStatsExpanded &&
+                      tasksViewTab !== "clients" &&
+                      tasksViewTab !== "projects" &&
+                      mobileNavItemActiveClass,
                   )}
                   onClick={() => {
+                    if (
+                      tasksViewTab === "clients" ||
+                      tasksViewTab === "projects"
+                    ) {
+                      setTasksViewTab("board");
+                    }
                     setIsStatsExpanded((prev) => !prev);
                     closeMobileNav();
                   }}

@@ -6,6 +6,17 @@ import { useRouter } from "next/navigation";
 const loginFieldClass =
   "h-[52px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/8";
 
+function loginErrorMessage(payload: { error?: string } | null): string {
+  const raw = payload?.error;
+  if (raw === "Invalid credentials") {
+    return "Неверный логин или пароль";
+  }
+  if (raw === "Login and password are required") {
+    return "Введите логин и пароль";
+  }
+  return raw ?? "Не удалось войти";
+}
+
 export default function LoginForm() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -20,24 +31,32 @@ export default function LoginForm() {
     const login = String(formData.get("login") ?? "");
     const password = String(formData.get("password") ?? "");
 
-    const response = await fetch("/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ login, password }),
-    });
+    try {
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ login, password }),
+      });
 
-    setIsSubmitting(false);
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as
+          | { error?: string }
+          | null;
+        setError(loginErrorMessage(payload));
+        setIsSubmitting(false);
+        return;
+      }
 
-    if (!response.ok) {
-      const payload = (await response.json().catch(() => null)) as
-        | { error?: string }
-        | null;
-      setError(payload?.error ?? "Не удалось войти");
-      return;
+      // Cookie session уже сохранена браузером из Set-Cookie ответа /api/login.
+      // Только replace на /tasks — без router.refresh(): refresh перезапрашивает
+      // текущий /login, где page.tsx делает redirect("/tasks"), и эта серверная
+      // навигация гоняется с клиентской → иногда пустой белый экран.
+      router.replace("/tasks");
+    } catch {
+      setError("Не удалось войти. Проверьте соединение и попробуйте снова.");
+      setIsSubmitting(false);
     }
-
-    router.push("/tasks");
-    router.refresh();
   }
 
   return (
@@ -63,6 +82,7 @@ export default function LoginForm() {
               type="text"
               required
               autoComplete="username"
+              disabled={isSubmitting}
               className={loginFieldClass}
             />
           </div>
@@ -79,6 +99,7 @@ export default function LoginForm() {
               type="password"
               required
               autoComplete="current-password"
+              disabled={isSubmitting}
               className={loginFieldClass}
             />
           </div>
@@ -90,9 +111,19 @@ export default function LoginForm() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="h-12 w-full rounded-xl bg-slate-900 px-4 text-base font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:pointer-events-none disabled:opacity-50"
+            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-base font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:pointer-events-none disabled:opacity-50"
           >
-            {isSubmitting ? "Вход…" : "Войти"}
+            {isSubmitting ? (
+              <>
+                <span
+                  className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white"
+                  aria-hidden
+                />
+                Входим...
+              </>
+            ) : (
+              "Войти"
+            )}
           </button>
         </form>
       </div>

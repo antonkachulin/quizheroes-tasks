@@ -4,8 +4,27 @@ import { scryptSync } from "node:crypto";
 const PASSWORD_SALT = "quizheroes-dev-salt";
 const prisma = new PrismaClient();
 
+const FIXED_CLIENT_TAGS = [
+  "Сценарии",
+  "Квизы",
+  "Мероприятия",
+  "Фиджитал",
+  "Квесты",
+];
+
 function hashPassword(plainPassword) {
   return scryptSync(plainPassword, PASSWORD_SALT, 64).toString("hex");
+}
+
+async function ensureFixedClientTags() {
+  for (let i = 0; i < FIXED_CLIENT_TAGS.length; i++) {
+    const name = FIXED_CLIENT_TAGS[i];
+    await prisma.tag.upsert({
+      where: { name },
+      update: { sortOrder: i + 1 },
+      create: { name, sortOrder: i + 1 },
+    });
+  }
 }
 
 async function main() {
@@ -21,6 +40,8 @@ async function main() {
       role: "admin",
     },
   });
+
+  await ensureFixedClientTags();
 }
 
 main()
