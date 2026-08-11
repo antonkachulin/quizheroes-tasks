@@ -47,6 +47,8 @@ export async function notifyTaskCreatedTelegram(params: {
   title: string;
   description: string;
   isPrivate?: boolean;
+  /** Default true. Telegram /task уже шлёт автору ✅ — там false. */
+  notifyCreator?: boolean;
 }): Promise<void> {
   const desc = params.description.trim();
   let assigneeText = `🆕 Вам назначена новая задача:\n${params.title}`;
@@ -58,16 +60,23 @@ export async function notifyTaskCreatedTelegram(params: {
     creatorText += `\n\nОписание:\n${desc}`;
   }
 
+  const notifyCreator = params.notifyCreator !== false;
   const sends: { userId: string; text: string }[] = [];
   if (params.isPrivate) {
-    sends.push({ userId: params.creatorId, text: creatorText });
+    if (notifyCreator) {
+      sends.push({ userId: params.creatorId, text: creatorText });
+    }
   } else if (params.assigneeId && params.assigneeId === params.creatorId) {
-    sends.push({ userId: params.assigneeId, text: assigneeText });
+    if (notifyCreator) {
+      sends.push({ userId: params.assigneeId, text: assigneeText });
+    }
   } else {
     if (params.assigneeId) {
       sends.push({ userId: params.assigneeId, text: assigneeText });
     }
-    sends.push({ userId: params.creatorId, text: creatorText });
+    if (notifyCreator) {
+      sends.push({ userId: params.creatorId, text: creatorText });
+    }
   }
 
   await sendTelegramToUsers(sends);

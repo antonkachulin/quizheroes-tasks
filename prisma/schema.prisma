@@ -29,6 +29,9 @@ model User {
   createdProjects  Project[]     @relation("ProjectCreator")
   projectTasks     ProjectTask[] @relation("ProjectTaskAssignee")
   projectLaunches  ProjectLaunch[] @relation("ProjectLauncher")
+  librarySections  LibrarySection[] @relation("LibrarySectionCreator")
+  libraryResources LibraryResource[] @relation("LibraryResourceCreator")
+  libraryFavorites LibraryFavorite[]
 }
 
 model Client {
@@ -174,4 +177,52 @@ model ProjectLaunch {
 
   @@index([projectId, weekStart])
   @@index([createdAt])
+}
+
+model LibrarySection {
+  id          String            @id @default(cuid())
+  name        String
+  description String?
+  color       String?
+  icon        String?
+  position    Int               @default(0)
+  createdById String
+  createdBy   User              @relation("LibrarySectionCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  resources   LibraryResource[]
+
+  @@index([position, name])
+}
+
+model LibraryResource {
+  id          String            @id @default(cuid())
+  sectionId   String
+  section     LibrarySection    @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  url         String
+  type        String
+  isImportant Boolean           @default(false)
+  position    Int               @default(0)
+  createdById String
+  createdBy   User              @relation("LibraryResourceCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  favorites   LibraryFavorite[]
+
+  @@index([sectionId, position])
+  @@index([isImportant])
+  @@index([type])
+}
+
+model LibraryFavorite {
+  userId     String
+  resourceId String
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource   LibraryResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  createdAt  DateTime        @default(now())
+
+  @@id([userId, resourceId])
+  @@index([resourceId])
 }

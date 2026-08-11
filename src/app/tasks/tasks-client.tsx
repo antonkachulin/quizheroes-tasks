@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import { QUIZHEROES_LOGO_SRC } from "@/components/quizheroes-logo";
 import {
   BarChart3,
+  BookOpen,
   Calendar,
   Contact,
   Folder,
@@ -32,6 +33,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ClientsPanel from "./clients-panel";
+import LibraryPanel from "./library-panel";
 import ProjectsPanel from "./projects-panel";
 
 const TASK_STATUSES = ["backlog", "week", "todo", "in_progress", "done"] as const;
@@ -1070,7 +1072,7 @@ export default function TasksClient({
   );
   const [isCarryingSubmitting, setIsCarryingSubmitting] = useState(false);
   const [tasksViewTab, setTasksViewTab] = useState<
-    "board" | "calendar" | "clients" | "projects"
+    "board" | "calendar" | "clients" | "projects" | "library"
   >("board");
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => {
@@ -2694,6 +2696,16 @@ export default function TasksClient({
             <Folder className="size-5" strokeWidth={1.75} aria-hidden />
           </SidebarNavButton>
           <SidebarNavButton
+            label="Библиотека"
+            active={tasksViewTab === "library"}
+            onClick={() => {
+              setTasksViewTab("library");
+              setIsStatsExpanded(false);
+            }}
+          >
+            <BookOpen className="size-5" strokeWidth={1.75} aria-hidden />
+          </SidebarNavButton>
+          <SidebarNavButton
             label="Пользователи"
             active={isUsersModalOpen}
             onClick={() => openUsersModal()}
@@ -2714,10 +2726,19 @@ export default function TasksClient({
           ) : null}
           <SidebarNavButton
             label="Статистика"
-            active={isStatsExpanded && tasksViewTab !== "clients" && tasksViewTab !== "projects"}
+            active={
+              isStatsExpanded &&
+              tasksViewTab !== "clients" &&
+              tasksViewTab !== "projects" &&
+              tasksViewTab !== "library"
+            }
             ariaExpanded={isStatsExpanded}
             onClick={() => {
-              if (tasksViewTab === "clients" || tasksViewTab === "projects") {
+              if (
+                tasksViewTab === "clients" ||
+                tasksViewTab === "projects" ||
+                tasksViewTab === "library"
+              ) {
                 setTasksViewTab("board");
               }
               setIsStatsExpanded((prev) => !prev);
@@ -2875,6 +2896,33 @@ export default function TasksClient({
               router.refresh();
             }}
           />
+        </>
+      ) : tasksViewTab === "library" ? (
+        <>
+          <div className="overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-sm md:hidden">
+            <div className="flex items-center gap-2 px-3 py-2">
+              <button
+                type="button"
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-100"
+                aria-label="Меню"
+                onClick={() => setIsMobileNavOpen(true)}
+              >
+                <Menu className="size-5" strokeWidth={1.75} aria-hidden />
+              </button>
+              <Image
+                src={QUIZHEROES_LOGO_SRC}
+                alt=""
+                width={512}
+                height={160}
+                className="h-5 max-h-[22px] w-auto"
+                aria-hidden
+              />
+              <h2 className="min-w-0 truncate text-base font-semibold tracking-tight text-slate-900">
+                Библиотека
+              </h2>
+            </div>
+          </div>
+          <LibraryPanel isAdmin={isAdmin} />
         </>
       ) : (
       <>
@@ -3452,6 +3500,21 @@ export default function TasksClient({
                   type="button"
                   className={cx(
                     mobileNavItemClass,
+                    tasksViewTab === "library" && mobileNavItemActiveClass,
+                  )}
+                  onClick={() => {
+                    setTasksViewTab("library");
+                    setIsStatsExpanded(false);
+                    closeMobileNav();
+                  }}
+                >
+                  <BookOpen className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
+                  Библиотека
+                </button>
+                <button
+                  type="button"
+                  className={cx(
+                    mobileNavItemClass,
                     isUsersModalOpen && mobileNavItemActiveClass,
                   )}
                   onClick={() => {
@@ -3486,12 +3549,14 @@ export default function TasksClient({
                     isStatsExpanded &&
                       tasksViewTab !== "clients" &&
                       tasksViewTab !== "projects" &&
+                      tasksViewTab !== "library" &&
                       mobileNavItemActiveClass,
                   )}
                   onClick={() => {
                     if (
                       tasksViewTab === "clients" ||
-                      tasksViewTab === "projects"
+                      tasksViewTab === "projects" ||
+                      tasksViewTab === "library"
                     ) {
                       setTasksViewTab("board");
                     }

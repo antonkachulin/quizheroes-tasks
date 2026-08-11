@@ -1,7 +1,6 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
 
 const loginFieldClass =
   "h-[52px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/8";
@@ -18,7 +17,6 @@ function loginErrorMessage(payload: { error?: string } | null): string {
 }
 
 export default function LoginForm() {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -49,10 +47,9 @@ export default function LoginForm() {
       }
 
       // Cookie session уже сохранена браузером из Set-Cookie ответа /api/login.
-      // Только replace на /tasks — без router.refresh(): refresh перезапрашивает
-      // текущий /login, где page.tsx делает redirect("/tasks"), и эта серверная
-      // навигация гоняется с клиентской → иногда пустой белый экран.
-      router.replace("/tasks");
+      // Полный document-переход (не soft-nav): иначе proxy/page /tasks могут не
+      // увидеть новую cookie, а isSubmitting останется true на /login.
+      window.location.assign("/tasks");
     } catch {
       setError("Не удалось войти. Проверьте соединение и попробуйте снова.");
       setIsSubmitting(false);
