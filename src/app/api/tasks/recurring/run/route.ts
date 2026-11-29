@@ -1,3 +1,4 @@
+import { syncTaskCalendar } from "@/lib/task-service";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
@@ -58,27 +59,30 @@ export async function POST() {
 
       const sortOrder = await nextSortOrderForStatus("week");
 
-      await prisma.task.create({
-        data: {
-          title: parent.title,
-          description: parent.description,
-          status: "week",
-          sortOrder,
-          priority: parent.priority,
-          effort: parent.effort,
-          dueDate: newDue,
-          eventAt: newEvent,
-          weekStart: newWeekStart,
-          userId: parent.userId,
-          createdById: parent.createdById,
-          assigneeId: parent.assigneeId,
-          isPrivate: parent.isPrivate,
-          recurrenceParentId: parent.id,
-          recurrenceActive: false,
-          recurrenceType: null,
-          recurrenceIntervalDays: null,
-          recurrenceNextDate: null,
-        } as never,
+      await prisma.$transaction(async (tx) => {
+        const created = await tx.task.create({
+          data: {
+            title: parent.title,
+            description: parent.description,
+            status: "week",
+            sortOrder,
+            priority: parent.priority,
+            effort: parent.effort,
+            dueDate: newDue,
+            eventAt: newEvent,
+            weekStart: newWeekStart,
+            userId: parent.userId,
+            createdById: parent.createdById,
+            assigneeId: parent.assigneeId,
+            isPrivate: parent.isPrivate,
+            recurrenceParentId: parent.id,
+            recurrenceActive: false,
+            recurrenceType: null,
+            recurrenceIntervalDays: null,
+            recurrenceNextDate: null,
+          } as never,
+        });
+        await syncTaskCalendar(tx, created);
       });
 
       createdCount += 1;

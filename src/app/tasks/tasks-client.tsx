@@ -35,6 +35,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ClientsPanel from "./clients-panel";
 import LibraryPanel from "./library-panel";
 import ProjectsPanel from "./projects-panel";
+import CalendarPanel from "./calendar-panel";
 
 const TASK_STATUSES = ["backlog", "week", "todo", "in_progress", "done"] as const;
 
@@ -670,10 +671,6 @@ const modalErrorClass =
 const btnModalGhostClass =
   "inline-flex items-center justify-center rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:pointer-events-none disabled:opacity-50";
 
-/** Стрелки календаря / мобильных колонок */
-const weekNavArrowBtnClass =
-  "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-sm leading-none text-slate-500 transition hover:bg-slate-100 hover:text-slate-800";
-
 /** Переключатель недели в шапке */
 const weekSwitcherArrowBtnClass =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-full text-base leading-none text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 sm:size-9";
@@ -962,45 +959,6 @@ function formatTaskEventAt(
   });
 }
 
-function formatCalendarEventTime(
-  eventAt: string | Date | null | undefined,
-): string {
-  if (eventAt == null) return "—";
-  const d = typeof eventAt === "string" ? new Date(eventAt) : eventAt;
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleTimeString("ru-RU", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-const CALENDAR_WEEKDAY_LABELS = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"] as const;
-
-function localDayKeyFromDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function taskEventLocalDayKey(task: TaskListItem): string | null {
-  if (task.eventAt == null) return null;
-  const d =
-    typeof task.eventAt === "string" ? new Date(task.eventAt) : task.eventAt;
-  if (Number.isNaN(d.getTime())) return null;
-  return localDayKeyFromDate(d);
-}
-
-function buildCalendarMonthGrid(year: number, month: number): Date[] {
-  const first = new Date(year, month, 1);
-  const lead = (first.getDay() + 6) % 7;
-  const cells: Date[] = [];
-  for (let i = 0; i < 42; i++) {
-    cells.push(new Date(year, month, 1 - lead + i));
-  }
-  return cells;
-}
-
 type UserOption = {
   id: string;
   login: string;
@@ -1033,6 +991,7 @@ export default function TasksClient({
     useState<(typeof TASK_STATUSES)[number]>("todo");
   const [createDueDate, setCreateDueDate] = useState("");
   const [createEventAt, setCreateEventAt] = useState("");
+  const [createInCalendar, setCreateInCalendar] = useState(false);
   const [createAssigneeId, setCreateAssigneeId] = useState("");
   const [createRecurrenceDays, setCreateRecurrenceDays] = useState("");
   const [createIsPrivate, setCreateIsPrivate] = useState(false);
@@ -1049,6 +1008,7 @@ export default function TasksClient({
   const [editAssigneeId, setEditAssigneeId] = useState("");
   const [editDueDate, setEditDueDate] = useState("");
   const [editEventAt, setEditEventAt] = useState("");
+  const [editInCalendar, setEditInCalendar] = useState(false);
   const [editRecurrenceDays, setEditRecurrenceDays] = useState("");
   const [editIsPrivate, setEditIsPrivate] = useState(false);
   const [sortBy, setSortBy] =
@@ -1272,6 +1232,7 @@ export default function TasksClient({
     setEditAssigneeId(task.assigneeId ?? "");
     setEditDueDate(toDueDateTimeLocalValue(task.dueDate));
     setEditEventAt(toDateTimeLocalValue(task.eventAt));
+    setEditInCalendar(Boolean(task.eventAt));
     const interval = task.recurrenceIntervalDays;
     setEditRecurrenceDays(
       task.recurrenceActive &&
@@ -1323,6 +1284,7 @@ export default function TasksClient({
     setCreateEffort(3);
     setCreateDueDate("");
     setCreateEventAt("");
+    setCreateInCalendar(false);
     setCreateAssigneeId("");
     setCreateRecurrenceDays("");
     setCreateIsPrivate(false);
@@ -1430,39 +1392,6 @@ export default function TasksClient({
     );
   }, [mobileSectionResetKey, sortedFilteredTasks, weekMondayKey]);
 
-  const calendarMonthGrid = useMemo(
-    () => buildCalendarMonthGrid(calendarMonth.year, calendarMonth.month),
-    [calendarMonth.year, calendarMonth.month],
-  );
-
-  const calendarTasksByDayKey = useMemo(() => {
-    const map = new Map<string, TaskListItem[]>();
-    for (const task of assigneeScopeTasks) {
-      const key = taskEventLocalDayKey(task);
-      if (!key) continue;
-      const cur = map.get(key);
-      if (cur) cur.push(task);
-      else map.set(key, [task]);
-    }
-    for (const list of map.values()) {
-      list.sort(
-        (a, b) =>
-          new Date(a.eventAt as string | Date).getTime() -
-          new Date(b.eventAt as string | Date).getTime(),
-      );
-    }
-    return map;
-  }, [assigneeScopeTasks]);
-
-  const calendarMonthTitle = useMemo(
-    () =>
-      new Date(calendarMonth.year, calendarMonth.month, 1).toLocaleDateString(
-        "ru-RU",
-        { month: "long", year: "numeric" },
-      ),
-    [calendarMonth.year, calendarMonth.month],
-  );
-
   useEffect(() => {
     if (tasksViewTab === "calendar") {
       setShowClientBirthdays(false);
@@ -1512,21 +1441,6 @@ export default function TasksClient({
     calendarMonth.year,
     calendarMonth.month,
   ]);
-
-  const calendarBirthdaysByDayKey = useMemo(() => {
-    const map = new Map<string, typeof clientBirthdayEvents>();
-    if (!showClientBirthdays) return map;
-    for (const event of clientBirthdayEvents) {
-      const key = event.date;
-      const cur = map.get(key);
-      if (cur) cur.push(event);
-      else map.set(key, [event]);
-    }
-    for (const list of map.values()) {
-      list.sort((a, b) => a.birthDay - b.birthDay || a.label.localeCompare(b.label, "ru"));
-    }
-    return map;
-  }, [clientBirthdayEvents, showClientBirthdays]);
 
   const taskStats = useMemo(() => {
     const teamTasks = tasks.filter((t) => !t.isPrivate);
@@ -1706,8 +1620,8 @@ export default function TasksClient({
         ...(createStatus === "backlog"
           ? {}
           : { weekStart: weekMondayKey }),
-        ...(createDueDate ? { dueDate: createDueDate } : {}),
-        ...(createEventAt.trim() ? { eventAt: createEventAt } : {}),
+        ...(createDueDate ? { dueDate: new Date(createDueDate).toISOString() } : {}),
+        ...(createInCalendar && createEventAt.trim() ? { eventAt: new Date(createEventAt).toISOString() } : {}),
         ...(createAssigneeId ? { assigneeId: createAssigneeId } : {}),
         ...(createIsPrivate ? { isPrivate: true } : {}),
         ...recurrencePayload,
@@ -2145,6 +2059,10 @@ export default function TasksClient({
   }
 
   async function handleSaveEdit() {
+    if (editInCalendar && !editEventAt.trim()) {
+      setError("Укажите дату события календаря");
+      return;
+    }
     if (!selectedTaskId) return;
     setError(null);
 
@@ -2156,8 +2074,8 @@ export default function TasksClient({
       priority: editPriority,
       effort: editEffort,
       assigneeId: editAssigneeId.trim() || null,
-      dueDate: editDueDate.trim() ? editDueDate.trim() : null,
-      eventAt: editEventAt.trim() ? editEventAt : null,
+      dueDate: editDueDate.trim() ? new Date(editDueDate).toISOString() : null,
+      eventAt: editInCalendar && editEventAt.trim() ? new Date(editEventAt).toISOString() : null,
     };
 
     const trimmedRec = editRecurrenceDays.trim();
@@ -3278,106 +3196,14 @@ export default function TasksClient({
       ) : null}
 
       {tasksViewTab === "calendar" ? (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white px-4 py-4 shadow-sm">
-          <div className="mb-4 flex min-w-[280px] flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              aria-label="Предыдущий месяц"
-              className={weekNavArrowBtnClass}
-              onClick={() =>
-                setCalendarMonth((prev) => {
-                  const d = new Date(prev.year, prev.month - 1, 1);
-                  return { year: d.getFullYear(), month: d.getMonth() };
-                })
-              }
-            >
-              ←
-            </button>
-            <div className="min-w-0 flex-1 text-center text-base font-semibold capitalize text-slate-900">
-              {calendarMonthTitle}
-            </div>
-            <button
-              type="button"
-              aria-label="Следующий месяц"
-              className={weekNavArrowBtnClass}
-              onClick={() =>
-                setCalendarMonth((prev) => {
-                  const d = new Date(prev.year, prev.month + 1, 1);
-                  return { year: d.getFullYear(), month: d.getMonth() };
-                })
-              }
-            >
-              →
-            </button>
-          </div>
-          <div className="grid min-w-[640px] grid-cols-7 gap-1 border-b border-slate-200 pb-2">
-            {CALENDAR_WEEKDAY_LABELS.map((label) => (
-              <div
-                key={label}
-                className="text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500"
-              >
-                {label}
-              </div>
-            ))}
-          </div>
-          <div className="mt-1 grid min-w-[640px] grid-cols-7 gap-1">
-            {calendarMonthGrid.map((cellDate, cellIndex) => {
-              const dayKey = localDayKeyFromDate(cellDate);
-              const dayTasks = calendarTasksByDayKey.get(dayKey) ?? [];
-              const dayBirthdays =
-                calendarBirthdaysByDayKey.get(dayKey) ?? [];
-              const inCurrentMonth =
-                cellDate.getMonth() === calendarMonth.month &&
-                cellDate.getFullYear() === calendarMonth.year;
-              return (
-                <div
-                  key={`${dayKey}-${cellIndex}`}
-                  className={cx(
-                    "flex min-h-[92px] flex-col border border-slate-200 bg-slate-50/60 p-1.5",
-                    !inCurrentMonth && "bg-slate-100/80 opacity-70",
-                  )}
-                >
-                  <div
-                    className={cx(
-                      "mb-1 text-right text-xs tabular-nums",
-                      inCurrentMonth ? "text-slate-700" : "text-slate-400",
-                    )}
-                  >
-                    {cellDate.getDate()}
-                  </div>
-                  <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
-                    {dayBirthdays.map((event) => (
-                      <div
-                        key={`bday-${event.id}`}
-                        className="w-full rounded border border-rose-200/80 bg-rose-50 px-1 py-0.5 text-left text-[11px] leading-snug text-rose-800"
-                        title="День рождения клиента"
-                      >
-                        <span className="line-clamp-2 font-medium [overflow-wrap:anywhere]">
-                          {event.label}
-                        </span>
-                      </div>
-                    ))}
-                    {dayTasks.map((task) => (
-                      <button
-                        key={task.id}
-                        type="button"
-                        className="w-full rounded border border-zinc-700/70 bg-zinc-800/90 px-1 py-0.5 text-left text-[11px] leading-snug transition hover:border-amber-500/45 hover:bg-zinc-800"
-                        onClick={() => setSelectedTaskId(task.id)}
-                      >
-                        <span className="block tabular-nums text-sky-400">
-                          {formatCalendarEventTime(task.eventAt)}
-                        </span>
-                        <span className="line-clamp-2 font-medium text-zinc-200 [overflow-wrap:anywhere]">
-                          {task.title}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <CalendarPanel
+          month={calendarMonth}
+          onMonth={setCalendarMonth}
+          users={users}
+          currentUserId={currentUserId}
+          birthdays={clientBirthdayEvents}
+          onChange={() => { void reloadTasks(); }}
+        />
       ) : tasks.length === 0 ? (
         <p className="text-center text-sm text-slate-500">No tasks yet.</p>
       ) : (
@@ -4056,6 +3882,10 @@ export default function TasksClient({
                     />
                   </div>
                   <div className="sm:col-span-2">
+                    <label className="mb-2 flex items-center gap-2">
+                      <input type="checkbox" checked={createInCalendar} onChange={e => setCreateInCalendar(e.target.checked)} />
+                      Добавить в календарь
+                    </label>
                     <label
                       htmlFor="modal-create-event"
                       className={fieldLabelClass}
@@ -4064,6 +3894,8 @@ export default function TasksClient({
                     </label>
                     <input
                       id="modal-create-event"
+                      disabled={!createInCalendar}
+                      required={createInCalendar}
                       type="datetime-local"
                       className={fieldInputClass}
                       value={createEventAt}
@@ -4415,6 +4247,10 @@ export default function TasksClient({
                         />
                       </div>
                       <div className="sm:col-span-2">
+                        <label className="mb-2 flex items-center gap-2">
+                          <input type="checkbox" checked={editInCalendar} onChange={e => setEditInCalendar(e.target.checked)} />
+                          Добавить в календарь
+                        </label>
                         <label
                           htmlFor="modal-edit-event"
                           className={fieldLabelClass}
@@ -4423,6 +4259,8 @@ export default function TasksClient({
                         </label>
                         <input
                           id="modal-edit-event"
+                          disabled={!editInCalendar}
+                          required={editInCalendar}
                           type="datetime-local"
                           className={fieldInputClass}
                           value={editEventAt}
