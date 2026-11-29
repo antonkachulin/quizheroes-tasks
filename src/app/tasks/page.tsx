@@ -64,7 +64,8 @@ export default async function TasksPage({
               {session.login}
             </span>
             </span>
-            <LogoutButton />
+            <a href="/integrations" className="text-sm text-slate-600">ChatGPT</a>
+          <LogoutButton />
           </div>
         </div>
       </header>

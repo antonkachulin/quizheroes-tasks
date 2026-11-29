@@ -16,7 +16,7 @@ function loginErrorMessage(payload: { error?: string } | null): string {
   return raw ?? "Не удалось войти";
 }
 
-export default function LoginForm() {
+export default function LoginForm({ returnTo = "/tasks" }: { returnTo?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -49,7 +49,7 @@ export default function LoginForm() {
       // Cookie session уже сохранена браузером из Set-Cookie ответа /api/login.
       // Полный document-переход (не soft-nav): иначе proxy/page /tasks могут не
       // увидеть новую cookie, а isSubmitting останется true на /login.
-      window.location.assign("/tasks");
+      window.location.assign(returnTo);
     } catch {
       setError("Не удалось войти. Проверьте соединение и попробуйте снова.");
       setIsSubmitting(false);

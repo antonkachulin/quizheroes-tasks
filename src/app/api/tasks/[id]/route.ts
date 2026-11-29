@@ -1,3 +1,4 @@
+import { syncTaskCalendar } from "@/lib/task-service";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
@@ -5,13 +6,20 @@ import { taskListInclude } from "@/lib/task-list";
 import { verifySessionToken } from "@/lib/session";
 import { nextSortOrderForStatus } from "@/lib/task-sort-order";
 import { canUserAccessTask } from "@/lib/task-private";
-import { creatorUserId, notifyTaskDoneTelegram } from "@/lib/task-telegram-notify";
 import {
-  computeInitialRecurrenceNextDateDays,
-} from "@/lib/recurrence";
+  creatorUserId,
+  notifyTaskDoneTelegram,
+} from "@/lib/task-telegram-notify";
+import { computeInitialRecurrenceNextDateDays } from "@/lib/recurrence";
 import { mondayDateFromKey, normalizeToUtcMondayKey } from "@/lib/week";
 
-const ALLOWED_STATUSES = ["todo", "in_progress", "done", "backlog", "week"] as const;
+const ALLOWED_STATUSES = [
+  "todo",
+  "in_progress",
+  "done",
+  "backlog",
+  "week",
+] as const;
 const ALLOWED_EFFORTS = [1, 2, 3, 5, 8, 13] as const;
 
 type UpdateTaskBody = {
@@ -66,7 +74,9 @@ export async function PATCH(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const body = (await request.json().catch(() => null)) as UpdateTaskBody | null;
+  const body = (await request
+    .json()
+    .catch(() => null)) as UpdateTaskBody | null;
   if (!body) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
@@ -92,7 +102,10 @@ export async function PATCH(
   if (typeof body.title === "string") {
     const title = body.title.trim();
     if (!title) {
-      return NextResponse.json({ error: "title cannot be empty" }, { status: 400 });
+      return NextResponse.json(
+        { error: "title cannot be empty" },
+        { status: 400 },
+      );
     }
     data.title = title;
   }
@@ -112,7 +125,11 @@ export async function PATCH(
   }
 
   if (typeof body.priority !== "undefined") {
-    if (!Number.isInteger(body.priority) || body.priority < 1 || body.priority > 5) {
+    if (
+      !Number.isInteger(body.priority) ||
+      body.priority < 1 ||
+      body.priority > 5
+    ) {
       return NextResponse.json(
         { error: "Priority must be from 1 to 5" },
         { status: 400 },
@@ -184,7 +201,10 @@ export async function PATCH(
       const raw = String(body.weekStart).trim();
       const weekKey = normalizeToUtcMondayKey(raw);
       if (!weekKey) {
-        return NextResponse.json({ error: "Invalid weekStart" }, { status: 400 });
+        return NextResponse.json(
+          { error: "Invalid weekStart" },
+          { status: 400 },
+        );
       }
       data.weekStart = mondayDateFromKey(weekKey);
     }
@@ -237,10 +257,14 @@ export async function PATCH(
 
   const oldStatus = (existingTask.status ?? "").trim();
 
-  const task = await prisma.task.update({
-    where: { id },
-    data,
-    include: taskListInclude,
+  const task = await prisma.$transaction(async (tx) => {
+    const updated = await tx.task.update({
+      where: { id },
+      data,
+      include: taskListInclude,
+    });
+    await syncTaskCalendar(tx, updated);
+    return updated;
   });
 
   const newStatus = (task.status ?? "").trim();
@@ -309,4 +333,3 @@ export async function DELETE(
   await prisma.task.delete({ where: { id } });
   return NextResponse.json({ ok: true });
 }
-

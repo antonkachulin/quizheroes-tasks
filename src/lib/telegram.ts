@@ -789,6 +789,11 @@ function getOrCreateTelegramBot(): TelegramBot | null {
 
     bindTaskFlowHandlers(bot);
 
+    if (process.env.TELEGRAM_POLLING_DISABLED === "true") {
+      g.__quizheroesTelegramBot = bot;
+      return bot;
+    }
+
     attachPollingLifecycleHandlers(bot, control);
 
     void startPollingOnce(bot, control).catch((err) => {

@@ -32,6 +32,10 @@ model User {
   librarySections  LibrarySection[] @relation("LibrarySectionCreator")
   libraryResources LibraryResource[] @relation("LibraryResourceCreator")
   libraryFavorites LibraryFavorite[]
+  calendarEvents CalendarEvent[] @relation("EventCreator")
+  eventRecipients CalendarRecipient[]
+  oauthGrants OAuthGrant[]
+  pendingActions PendingAction[]
 }
 
 model Client {
@@ -114,8 +118,71 @@ model Task {
   recurrenceParent  Task?     @relation("TaskRecurrence", fields: [recurrenceParentId], references: [id], onDelete: SetNull)
   recurrenceChildren Task[]   @relation("TaskRecurrence")
   comments          TaskComment[]
+  calendarEvent     CalendarEvent?
 
   @@index([recurrenceActive, recurrenceNextDate])
+}
+
+model CalendarEvent {
+  id String @id @default(cuid())
+  title String
+  description String @default("")
+  startsAt DateTime
+  allDay Boolean @default(false)
+  timeZone String @default("Europe/Belgrade")
+  isPrivate Boolean @default(false)
+  createdById String
+  createdBy User @relation("EventCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  taskId String? @unique
+  task Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  recipients CalendarRecipient[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([startsAt])
+}
+
+model CalendarRecipient {
+  eventId String
+  userId String
+  event CalendarEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveryState String @default("pending")
+  sentAt DateTime?
+  @@id([eventId, userId])
+}
+
+model OAuthGrant {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientId String
+  resource String
+  scope String
+  codeHash String? @unique
+  codeChallenge String
+  redirectUri String
+  codeExpiresAt DateTime
+  accessHash String? @unique
+  accessExpiresAt DateTime?
+  refreshHash String? @unique
+  refreshExpiresAt DateTime?
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId])
+}
+
+model PendingAction {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grantId String
+  kind String
+  payload Json
+  state String @default("pending")
+  expiresAt DateTime
+  result Json?
+  createdAt DateTime @default(now())
+  @@index([userId, expiresAt])
 }
 
 model TaskComment {
