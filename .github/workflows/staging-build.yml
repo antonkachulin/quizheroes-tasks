@@ -1,0 +1,74 @@
+name: Build staging application
+
+on:
+  push:
+    branches:
+      - codex/chatgpt-mcp-oauth
+    paths:
+      - .github/workflows/staging-build.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      TELEGRAM_BOT_TOKEN: ""
+      TELEGRAM_POLLING_DISABLED: "true"
+      MCP_ENABLED: "false"
+      DATABASE_URL: "postgresql://build:build@127.0.0.1:1/build"
+
+    steps:
+      - name: Download the verified application version
+        uses: actions/checkout@v7
+        with:
+          ref: 4a615a81c4a54348c2d2cb5220ce8206f4e1bf38
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22.22.2"
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Generate Prisma client
+        run: npx --no-install prisma generate
+
+      - name: Run integration tests
+        run: npm test
+
+      - name: Check TypeScript
+        run: npx --no-install tsc --noEmit
+
+      - name: Build application
+        run: npm run build -- --webpack
+
+      - name: Package compiled application
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f .next/BUILD_ID
+          git rev-parse HEAD > BUILD-SOURCE.txt
+          node --version > BUILD-NODE.txt
+          tar --exclude='.next/cache' \
+            -czf quizheroes-staging-build.tar.gz \
+            .next BUILD-SOURCE.txt BUILD-NODE.txt
+          sha256sum quizheroes-staging-build.tar.gz > SHA256SUMS
+
+      - name: Save build archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: quizheroes-staging-build
+          path: |
+            quizheroes-staging-build.tar.gz
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
